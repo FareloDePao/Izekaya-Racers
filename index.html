@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#28134c">
+  <meta name="description" content="IZAKAYA RACERS — menu principal">
+  <title>IZAKAYA RACERS</title>
+  <link rel="preload" as="image" href="assets/backgrounds/menu-background.png">
+  <link rel="stylesheet" href="src/css/main.css">
+  <link rel="stylesheet" href="src/css/loader.css">
+  <link rel="stylesheet" href="src/css/menu.css">
+  <link rel="stylesheet" href="src/css/responsive.css">
+  <link rel="stylesheet" href="src/css/character-select.css">
+  <link rel="stylesheet" href="src/css/map-select.css">
+  <link rel="stylesheet" href="src/css/race.css">
+</head>
+<body>
+  <section class="display-choice" id="display-choice" aria-labelledby="display-choice-title">
+    <div class="display-choice-panel">
+      <span class="display-choice-kicker">IZAKAYA RACERS</span>
+      <h1 id="display-choice-title">COMO DESEJA JOGAR?</h1>
+      <p>ESCOLHA O MODO DE EXIBIÇÃO</p>
+      <div class="display-choice-actions">
+        <button class="display-choice-button is-active" id="choose-fullscreen" type="button">TELA CHEIA</button>
+        <button class="display-choice-button" id="choose-window" type="button">MODO JANELA</button>
+      </div>
+      <span class="display-choice-note" id="display-choice-note">Use ↑ ↓ e ENTER para escolher</span>
+    </div>
+  </section>
+
+  <section class="loading-screen" id="loading-screen" aria-label="Carregando IZAKAYA RACERS">
+    <div class="loading-credit" id="loading-credit">
+      <span class="credit-kicker">DEVELOPMENT BY</span>
+      <h1>ALKOÓLATRAS</h1>
+      <span class="credit-rule" aria-hidden="true"></span>
+      <div class="tire-spinner" role="img" aria-label="Pneu girando">
+        <span class="tire-rim"><span class="tire-hub"></span></span>
+      </div>
+    </div>
+  </section>
+
+  <main class="game-shell" id="game">
+    <div class="scene" aria-hidden="true"></div>
+    <div class="scene-vignette" aria-hidden="true"></div>
+
+    <div class="petals" id="petals" aria-hidden="true"></div>
+
+    <header class="wallet-card" id="wallet-card" aria-label="Carteira do piloto">
+      <div class="wallet-top"><span class="wallet-coin" aria-hidden="true">¥</span><div><small>CARTEIRA</small><b><i>¥</i> <span id="wallet-amount">0</span></b></div></div>
+      <div class="wallet-stats">
+        <div><b id="stat-races">0</b><small>CORRIDAS</small></div>
+        <div><b id="stat-wins">0</b><small>VITÓRIAS</small></div>
+        <div><b id="stat-podiums">0</b><small>PÓDIOS</small></div>
+      </div>
+      <p class="wallet-tip">Cada corrida paga um prêmio em ¥: quanto melhor a colocação, maior o valor.</p>
+    </header>
+
+    <nav class="main-menu" aria-label="Menu principal">
+      <button class="menu-button is-selected" data-action="play" type="button"><span><b>JOGAR</b><em>CORRIDA RÁPIDA</em></span></button>
+      <button class="menu-button" data-action="options" type="button"><span><b>OPÇÕES</b><em>ÁUDIO • VÍDEO • CONTROLES</em></span></button>
+      <button class="menu-button" data-action="exit" type="button"><span><b>SAIR</b><em>ATÉ A PRÓXIMA</em></span></button>
+    </nav>
+
+    <div class="menu-credit" aria-hidden="true">DEVELOPMENT BY <b>ALKOÓLATRAS</b></div>
+    <div class="screen-hint" aria-hidden="true">↑ ↓  NAVEGAR <span>•</span> ENTER  CONFIRMAR</div>
+
+    <section class="character-screen" id="character-screen" aria-label="Seleção de personagens" aria-hidden="true">
+      <div class="character-screen-shade"></div>
+      <div class="character-layout">
+        <div class="character-grid" id="character-grid" aria-label="Personagens disponíveis">
+          <button class="character-slot is-available is-selected" type="button" data-character="lilly" aria-label="Lilly">
+            <img src="assets/characters/lilly-portrait.png" alt="Lilly, personagem de cabelo rosa e boina escura">
+          </button>
+          <button class="character-slot is-available" type="button" data-character="sofi" aria-label="Sofi">
+            <img src="assets/characters/sofi-portrait.jpg" alt="Sofi, personagem de vestido escuro e boina branca">
+          </button>
+          <button class="character-slot is-available" type="button" data-character="yuki" aria-label="Yuki">
+            <img src="assets/characters/yuki-portrait.jpg" alt="Yuki, personagem de cabelo curto e escuro">
+          </button>
+          <button class="character-slot is-available" type="button" data-character="aeris" aria-label="Aeris">
+            <img src="assets/characters/aeris-portrait.jpg" alt="Aeris, personagem de cabelo curto azul-esverdeado e fones de ouvido">
+          </button>
+          <button class="character-slot" type="button" disabled aria-label="Espaço vazio 5"></button>
+          <button class="character-slot" type="button" disabled aria-label="Espaço vazio 6"></button>
+          <button class="character-slot" type="button" disabled aria-label="Espaço vazio 7"></button>
+          <button class="character-slot" type="button" disabled aria-label="Espaço vazio 8"></button>
+        </div>
+        <aside class="character-info" id="character-info" aria-live="polite">
+          <span class="character-info-kicker">PERSONAGEM DISPONÍVEL</span>
+          <h2 id="character-name">LILLY</h2>
+          <em class="character-tagline" id="character-tagline">A calma que acelera.</em>
+          <p id="character-description">Uma presença tranquila de cabelo rosa, boina escura e roupa listrada. Pronta para encontrar seu lugar na pista.</p>
+          <span class="character-status">SELECIONE PARA CONFIRMAR</span>
+          <div class="continue-wrap">
+            <button class="continue-button" id="continue-button" type="button" tabindex="-1" aria-hidden="true" disabled><span>CONTINUAR</span></button>
+          </div>
+        </aside>
+      </div>
+      <div class="character-controls">↑ ↓ ← → NAVEGAR <span>•</span> ENTER CONFIRMAR <span>•</span> ESC VOLTAR</div>
+    </section>
+
+    <!-- Estrutura técnica da futura SELEÇÃO DE MAPAS. Sem identidade visual definida. -->
+    <section class="map-screen" id="map-screen" aria-label="Seleção de mapas" aria-hidden="true">
+      <div class="map-backdrop" aria-hidden="true"></div>
+      <div class="map-stage" id="map-stage">
+        <div class="map-grid" id="map-grid" role="listbox" aria-label="Mapas disponíveis">
+          <button class="map-slot is-selected" type="button" role="option" data-map="toquio" aria-label="Cidade de Tóquio">
+            <span class="map-frame"><img src="assets/maps/toquio.jpg" alt="" draggable="false">
+            <span class="map-label"><i class="sakura" aria-hidden="true"></i><b>CIDADE DE TÓQUIO</b></span></span>
+          </button>
+          <button class="map-slot" type="button" role="option" data-map="vilarejo" aria-label="Vilarejo Rural">
+            <span class="map-frame"><img src="assets/maps/vilarejo.jpg" alt="" draggable="false">
+            <span class="map-label"><i class="sakura" aria-hidden="true"></i><b>VILAREJO RURAL</b></span></span>
+          </button>
+          <button class="map-slot" type="button" role="option" data-map="campos" aria-label="Campos de Arroz">
+            <span class="map-frame"><img src="assets/maps/campos.jpg" alt="" draggable="false">
+            <span class="map-label"><i class="sakura" aria-hidden="true"></i><b>CAMPOS DE ARROZ</b></span></span>
+          </button>
+          <button class="map-slot" type="button" role="option" data-map="aleatorio" aria-label="Mapa aleatório">
+            <span class="map-frame"><img src="assets/maps/aleatorio.jpg" alt="" draggable="false">
+            <span class="map-label"><i class="sakura" aria-hidden="true"></i><b>ALEATÓRIO</b></span></span>
+          </button>
+        </div>
+        <aside class="map-info" aria-live="polite">
+          <i class="sakura sakura-big" aria-hidden="true"></i>
+          <div><h2 id="map-name">CIDADE DE TÓQUIO</h2><p id="map-description"></p></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- CORRIDA: canvas 3D + HUD + fim de prova + pausa -->
+    <section class="race-screen" id="race-screen" aria-label="Corrida" aria-hidden="true">
+      <canvas id="race-canvas"></canvas>
+      <div class="race-hud" id="race-hud">
+        <div class="hud-box hud-pos"><b id="hud-pos">1</b><i>º</i><span>/<span id="hud-total">4</span></span></div>
+        <div class="hud-box hud-lap"><small>VOLTA</small><b id="hud-lap">1/3</b><em id="hud-time">0:00.00</em><span class="hud-best" id="hud-best"></span></div>
+        <div class="hud-map" id="hud-map-box"><canvas id="hud-map" width="480" height="480"></canvas></div>
+        <div class="hud-box hud-speed"><div class="row"><b id="hud-speed">0</b><span>KM/H</span></div><div class="hud-drift"><i id="hud-drift-fill"></i></div></div>
+        <div class="hud-center" id="hud-center" aria-live="assertive"></div>
+        <div class="hud-toast" id="hud-toast" aria-live="polite"></div>
+        <div class="hud-wrong" id="hud-wrong">CONTRAMÃO!</div>
+      </div>
+      <div class="race-finish" id="race-finish" aria-hidden="true">
+        <div class="fin-banner"><span id="fin-kicker">CORRIDA FINALIZADA</span><h2 id="fin-title">VITÓRIA!</h2><p id="fin-sub"></p></div>
+        <div class="fin-panel fin-results"><h3>CLASSIFICAÇÃO</h3><ol id="fin-list"></ol></div>
+        <div class="fin-panel fin-reward"><h3>RECOMPENSA</h3><ul id="fin-lines"></ul><div class="fin-total"><span>TOTAL</span><b id="fin-total">¥ 0</b></div><small id="fin-wallet"></small></div>
+        <div class="fin-actions">
+          <button class="race-btn" id="fin-again" type="button"><span>CORRER DE NOVO</span></button>
+          <button class="race-btn is-selected" id="fin-continue" type="button"><span>CONTINUAR</span></button>
+        </div>
+      </div>
+      <div class="race-pause" id="race-pause">
+        <h2>PAUSA</h2>
+        <button class="race-btn" id="pause-resume" type="button"><span>CONTINUAR</span></button>
+        <button class="race-btn" id="pause-restart" type="button"><span>REINICIAR</span></button>
+        <button class="race-btn" id="pause-quit" type="button"><span>SAIR PARA O MENU</span></button>
+      </div>
+    </section>
+    <div class="race-loading" id="race-loading"><span>CARREGANDO PISTA</span><h2 id="race-loading-name">—</h2><div class="bar"><i id="race-loading-bar"></i></div></div>
+
+    <div class="screen-fade" id="screen-fade" aria-hidden="true"></div>
+
+    <section class="overlay" id="overlay" aria-hidden="true">
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+        <div class="dialog-topline"></div>
+        <h1 id="dialog-title">OPÇÕES</h1>
+        <div id="dialog-content"></div>
+        <div class="dialog-footer">
+          
+          <button class="back-button" id="back-button" type="button">VOLTAR</button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="src/js/settings.js"></script>
+  <script src="src/js/profile.js"></script>
+  <script src="src/js/navigation.js"></script>
+  <script src="src/js/menu.js"></script>
+  <script src="src/js/screen-transition.js"></script>
+  <script src="src/js/character-select.js"></script>
+  <script src="src/js/map-select.js"></script>
+  <script src="src/js/race/gfx.js"></script>
+  <script src="src/js/race/models.js"></script>
+  <script src="src/js/race/m64.js"></script>
+  <script src="src/js/race/m64-chars.js"></script>
+  <script src="src/js/race/m64-cars.js"></script>
+  <script src="src/js/race/tracklayout.js"></script>
+  <script src="src/js/race/tracks.js"></script>
+  <script src="src/js/race/race.js"></script>
+  <script src="src/js/main.js"></script>
+</body>
+</html>

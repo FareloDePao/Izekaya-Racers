@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>IZAKAYA RACERS — folha de modelos</title><body style="margin:0;background:#fff"><canvas id="c" style="width:1500px;height:860px"></canvas>
+<script src="../src/js/race/gfx.js"></script><script src="../src/js/race/models.js"></script><script src="../src/js/race/m64.js"></script><script src="../src/js/race/m64-chars.js"></script><script src="../src/js/race/m64-cars.js"></script>
+<script>
+// Folha de apresentação: 5 vistas (frente, 3/4 frontal, lateral, 3/4 traseira, elevada) sobre fundo limpo, luz suave.
+const q=new URLSearchParams(location.search), id=q.get('char')||'lilly', steer=+(q.get('steer')||0), tint=+(q.get('tint')||.85);
+const bgs={lilly:[.53,.8,1],aeris:[.97,.98,1],sofi:[.97,.98,1],yuki:[.62,.82,.96]}, SC=+(q.get('sc')||1);
+const gfx=Gfx.create(document.getElementById('c')), gl=gfx.gl, M=gfx.M;
+gfx.env={sun:[.3,.85,.35],sunC:[1,.88,.8],sky:[.78,.8,1],gnd:[.46,.46,.5],fog:bgs[id],fogR:[900,2000]};
+const car=Models.cars[q.get('car')||Models.CHARACTERS[id].car](gfx,id);
+Models.poseDriver(car,{t:+(q.get('t')||0),steer,pitch:0,celebrate:+(q.get('cel')||0)});car.root.update(null);
+window.__car=car; gfx.resize(SC);
+// sombra de contato suave sob o carro (elipses translúcidas empilhadas)
+const shd=(()=>{const d=[],seg=30,L=7;for(let k=0;k<L;k++){const s=1.1-k*.085,hx=1.45*s,hz=2.75*s,y=.014+k*.0004;for(let i=0;i<seg;i++){const a0=i/seg*Math.PI*2,a1=(i+1)/seg*Math.PI*2;for(const p of [[0,y,.05],[Math.sin(a1)*hx,y,.05+Math.cos(a1)*hz],[Math.sin(a0)*hx,y,.05+Math.cos(a0)*hz]])d.push(p[0],p[1],p[2],0,1,0,.05,.08,.16,.07,0);}}return new Float32Array(d);})();
+const V=[[0,430,500,430,0,9,9.4],[500,430,500,430,38,13,9.8],[1000,430,500,430,90,5,10.8],[250,0,500,430,148,15,9.8],[750,0,500,430,36,46,12.2]];
+const only=q.get('v'), cam=q.get('cam')?q.get('cam').split(',').map(Number):null, fov=+(q.get('fov')||34);
+gl.clearColor(...bgs[id],1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.SCISSOR_TEST);
+for(const [i,[x,y,w,h,az,el,d]] of V.entries()){ if(only!==null&&+only!==i) continue;
+ let X=x*SC,Y=y*SC,W=w*SC,H=h*SC; if(only!==null){X=0;Y=0;W=1500*SC;H=860*SC;}
+ gl.viewport(X,Y,W,H);gl.scissor(X,Y,W,H);
+ let A=az,E=el,Dd=d,t=[0,1.85,0.0]; if(cam&&only!==null){[A,E,Dd]=cam; t=[cam[3]||0,cam[4]??1.05,cam[5]||0];} const a=A*Math.PI/180,e=E*Math.PI/180;
+ const eye=[t[0]+Math.sin(a)*Math.cos(e)*Dd,t[1]+Math.sin(e)*Dd,t[2]+Math.cos(a)*Math.cos(e)*Dd];
+ const vp=M.mul(M.persp(fov*Math.PI/180,W/H,.5,200),M.lookAt(eye,t));gfx.begin(vp);gfx.setTint([tint,tint*.98,tint*1.02]);car.root.render(gfx,0);gfx.drawDynamic(shd,shd.length/Gfx.STRIDE);}
+</script>

@@ -1,0 +1,5 @@
+@media (min-width:1500px){.main-menu{top:52%;gap:15px}}
+@media (max-width:900px){.main-menu{left:5%;top:51%;width:min(34vw,360px);gap:10px}.menu-button{height:68px}.menu-button span{font-size:clamp(27px,4.4vw,39px)}.screen-hint{left:5%;bottom:2.5%}}
+@media (max-width:600px){.scene{background-position:58% center}.main-menu{left:5%;top:auto;bottom:11%;width:54%;gap:8px}.menu-button{height:56px}.menu-button span{font-size:clamp(25px,7vw,34px)}.screen-hint{display:none}.dialog{padding:20px 22px}.setting-row{font-size:19px;grid-template-columns:1fr 1.1fr}}
+@media (max-height:560px){.main-menu{top:42%;gap:6px}.menu-button{height:54px}.menu-button span{font-size:30px}.screen-hint{bottom:1%}.dialog{max-height:94vh;padding-top:14px;padding-bottom:14px}.setting-row{padding:7px 0}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}

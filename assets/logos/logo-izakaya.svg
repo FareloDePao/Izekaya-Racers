@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 390" role="img" aria-labelledby="title">
+<title id="title">IZAKAYA RACERS</title>
+<defs>
+ <linearGradient id="pink" x2="0" y2="1"><stop stop-color="#ff8bd3"/><stop offset="1" stop-color="#ed3eaa"/></linearGradient>
+ <linearGradient id="white" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#d9d9ff"/></linearGradient>
+ <filter id="shadow" x="-30%" y="-30%" width="160%" height="180%"><feGaussianBlur in="SourceAlpha" stdDeviation="5"/><feOffset dx="8" dy="13"/><feComponentTransfer><feFuncA type="linear" slope=".8"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<g transform="skewX(-10)" filter="url(#shadow)" stroke="#21113f" stroke-width="23" stroke-linejoin="round" paint-order="stroke">
+ <text x="40" y="151" font-family="Impact, 'Arial Black', sans-serif" font-size="148" font-weight="1000" letter-spacing="-5" fill="url(#pink)">IZAKAYA</text>
+ <text x="150" y="303" font-family="Impact, 'Arial Black', sans-serif" font-size="158" font-weight="1000" letter-spacing="-6" fill="url(#white)">RACERS</text>
+</g>
+<g fill="#ed3eaa" stroke="#21113f" stroke-width="13" stroke-linejoin="round">
+ <path d="M914 78 C880 18 842 57 874 105 C817 79 797 124 850 148 C790 180 833 225 882 184 C884 245 940 243 939 184 C990 226 1026 180 969 148 C1023 113 986 72 937 105 C960 48 922 20 914 78Z"/>
+</g>
+<circle cx="912" cy="145" r="12" fill="#ffe7f7"/>
+<path d="M35 327 L190 327 L165 351 L10 351Z M55 356 L220 356 L195 380 L30 380Z" fill="#f23fae" stroke="#21113f" stroke-width="9"/>
+</svg>
