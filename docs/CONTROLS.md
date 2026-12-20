@@ -13,6 +13,8 @@ O jogo é navegado apenas por **mouse** e **setas do teclado**.
 | Enter | Confirmar |
 | Esc | Voltar / fechar painel |
 
+O Esc não fecha mais a tela cheia no Chrome e no Edge; para sair dela use **OPÇÕES → TELA CHEIA**. (Segurar o Esc por cerca de 2 s ainda sai da tela cheia: é uma trava de segurança do navegador.)
+
 ## Seleção de personagens
 
 | Entrada | Ação |

@@ -178,12 +178,19 @@ gl_FragColor=vec4(c,vC.a);}`;
         if (o.tint) gl.uniform3f(U.uTint, 1, 1, 1); if (o.flash) gl.uniform1f(U.uFlash, 0); if (o.noFog) gl.uniform1f(U.uNoFog, 0); if (o.noCull) gl.enable(gl.CULL_FACE);
       },
       // Desenha vértices montados por frame (partículas, sombras): transparente.
-      drawDynamic(floats, count) {
+      // opts.additive: soma luz (fogo, brilhos) em vez de misturar; opts.offset: puxa o desenho um pouco para a câmera
+      // no depth buffer (sombras coladas no chão sem sumir em rampas).
+      drawDynamic(floats, count, opts) {
         if (!count) return;
         bind(dyn); gl.bufferData(gl.ARRAY_BUFFER, floats.subarray(0, count * STRIDE), gl.STREAM_DRAW);
         gl.uniformMatrix4fv(U.uM, false, I);
+        const add = opts && opts.additive, off = opts && opts.offset;
         gl.enable(gl.BLEND); gl.depthMask(false); gl.disable(gl.CULL_FACE);
+        if (add) gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        if (off) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-off, -off); }
         gl.drawArrays(gl.TRIANGLES, 0, count);
+        if (off) gl.disable(gl.POLYGON_OFFSET_FILL);
+        if (add) gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.enable(gl.CULL_FACE); gl.depthMask(true); gl.disable(gl.BLEND);
       },
       setTint(t) { gl.uniform3f(U.uTint, t ? t[0] : 1, t ? t[1] : 1, t ? t[2] : 1); },

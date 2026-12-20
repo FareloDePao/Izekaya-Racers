@@ -256,7 +256,9 @@
     const sw = body.add(new Node(steeringMesh(gl, P.steer))); sw.p = [0, P.steer.y, P.steer.z]; sw.r = [-2.75, 0, 0];
     if (P.sm.g) { const gm = P.sm.g.mesh(gl, 40, P.glassA ?? .34); gm.blend = true; body.add(new Node(gm)); }   // vidro por último (transparência)
     const rig = { sh: [sx, sy, sz], Lu: ch.Lu, Lf: ch.Lf, swY: P.steer.y, swZ: P.steer.z, swR: P.steer.r || .34, grip: ch.grip ?? 1.2, dz: D.z, tz: D.tz ?? -.05, ty: D.ty };
-    return { root, body, driver, torso, head, armL, armR, foreL, foreR, wheels, sw, id, ty: D.ty, hy: D.hy, hz: D.hz ?? 0, rig };
+    // pegada do carro no chão (para a sombra): extensão da carroceria baixa em z e a maior largura, contando as rodas
+    const foot = (() => { let z0 = 9, z1 = -9, x1 = 0; for (const f of P.sm.F) for (const q of f.p) { if (q[1] > 1.2) continue; z0 = Math.min(z0, q[2]); z1 = Math.max(z1, q[2]); x1 = Math.max(x1, Math.abs(q[0])); } return { z0, z1, x1: Math.max(x1, P.wx + P.wheel.W / 2) }; })();
+    return { root, body, driver, torso, head, armL, armR, foreL, foreR, wheels, sw, id, ty: D.ty, hy: D.hy, hz: D.hz ?? 0, rig, exhaust: (P.ex || []).map(e => e.slice()), wheelR: P.wheel.R, wheelW: P.wheel.W, foot };
   }
   // oclusão ambiente falsa nos vértices: fundo da carroceria e caixas de roda mais escuros
   const carAO = (wheels, wx, R) => (p, n, c) => {

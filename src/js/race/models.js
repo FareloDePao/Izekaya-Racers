@@ -234,18 +234,21 @@
   }
   function poseDriver(car, o) {
     const t = o.t || 0, steer = o.steer || 0, cel = o.celebrate || 0;
-    const drive = 1 - cel, rig = car.rig;
-    car.sw.r = [-2.75, 0, -steer * 1.6 * drive + Math.sin(t * 9) * .12 * cel];
+    // Cabeça: usa "cel", no ritmo de sempre. Braços e corpo: usam "kb", que sobe devagar e com partida suave (celebrateBody),
+    // e balançam num ritmo bem mais lento e redondo (sem o "quique" seco do valor absoluto do seno).
+    const cb = clamp01(o.celebrateBody ?? cel), kb = cb * cb * (3 - 2 * cb), wv = t * 3.6;
+    const drive = 1 - cel, driveB = 1 - kb, rig = car.rig;
+    car.sw.r = [-2.75, 0, -steer * 1.6 * driveB + Math.sin(wv) * .08 * kb];
     const bob = Math.sin(t * 8) * .05 * cel;
-    car.torso.p = [0, (car.ty ?? 1.28) + cel * .35 + Math.abs(Math.sin(t * 6)) * .24 * cel, rig ? rig.tz : -.05];
-    car.torso.r = [-.05 * drive - o.pitch * .5, 0, -steer * .12 * drive + Math.sin(t * 5) * .08 * cel];
+    car.torso.p = [0, (car.ty ?? 1.28) + kb * .35 + (1 - Math.cos(wv)) * .055 * kb, rig ? rig.tz : -.05];
+    car.torso.r = [-.05 * driveB - o.pitch * .5, 0, -steer * .12 * driveB + Math.sin(t * 2.4) * .06 * kb];
     car.head.r = [(o.pitch || 0) * .6 + Math.sin(t * 7) * .06 * cel, -steer * .25 * drive + Math.sin(t * 4) * .25 * cel, -steer * .18 * drive + Math.sin(t * 5 + 1) * .12 * cel];
     car.head.p = [0, (car.hy ?? 2.14) + bob, car.hz ?? .05];
     if (!rig) {   // modelos antigos: braço reto
-      const rise = -1.25 - (Math.PI - 1.25) * cel;
-      car.armL.r = [rise + Math.sin(t * 9) * .25 * cel, 0, .12 * drive - (.35 + Math.sin(t * 9) * .3) * cel];
-      car.armR.r = [rise + Math.sin(t * 9 + 2) * .25 * cel, 0, -.12 * drive + (.35 + Math.sin(t * 9 + 2) * .3) * cel];
-      car.armL.r[0] -= steer * .3 * drive; car.armR.r[0] += steer * .3 * drive;
+      const rise = -1.25 - (Math.PI - 1.25) * kb;
+      car.armL.r = [rise + Math.sin(wv) * .25 * kb, 0, .12 * driveB - (.35 + Math.sin(wv) * .3) * kb];
+      car.armR.r = [rise + Math.sin(wv + 2) * .25 * kb, 0, -.12 * driveB + (.35 + Math.sin(wv + 2) * .3) * kb];
+      car.armL.r[0] -= steer * .3 * driveB; car.armR.r[0] += steer * .3 * driveB;
       return;
     }
     // braços com cotovelo: as mãos acompanham o aro do volante; ao comemorar, sobem acenando
@@ -254,15 +257,15 @@
       const arm = side < 0 ? car.armL : car.armR, fo = side < 0 ? car.foreL : car.foreR;
       const S = v3.add(car.torso.p, Rt([side * rig.sh[0], rig.sh[1], rig.sh[2]]));
       const g = rig.grip * D2R, hand = v3.add(wc, Rw([side * rig.swR * Math.cos(g), -rig.swR * Math.sin(g), .02]));
-      const wave = [side * (.64 + Math.sin(t * 9 + side) * .08), .36 + Math.sin(t * 9 + side * 2) * .2, .05 + Math.sin(t * 9 + side) * .05];   // braços em "V" para fora da cabeça (a cabeça é maior que o tronco)
-      const T = [0, 1, 2].map(i => hand[i] + (v3.add(S, wave)[i] - hand[i]) * cel);
+      const wave = [side * (.64 + Math.sin(wv + side) * .07), .36 + Math.sin(wv + side * 2) * .17, .05 + Math.sin(wv + side) * .04];   // braços em "V" para fora da cabeça (a cabeça é maior que o tronco), acenando devagar
+      const T = [0, 1, 2].map(i => hand[i] + (v3.add(S, wave)[i] - hand[i]) * kb);
       const { E, T: T2 } = twoBone(S, T, rig.Lu, rig.Lf, [side * .9, -1, -.45]);
       const dU = norm(sub(E, S)), dF = norm(sub(T2, E));
       const ru = aimArm(Rti(dU)); arm.r = ru;
       const dFl = rotInv(ru)(Rti(dF)); fo.r = aimArm(dFl);
     }
   }
-  const D2R = Math.PI / 180;
+  const D2R = Math.PI / 180, clamp01 = v => Math.max(0, Math.min(1, v));
 
   window.Models = { Node, CHARACTERS, cars, poseDriver, ORDER: ["lilly", "sofi", "yuki", "aeris"] };
 })();

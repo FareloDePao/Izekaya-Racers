@@ -89,7 +89,8 @@
     rbox(sm, [0, 1.04, -2.64], [.62, .2, .03], "#f1eef6", .02, { emis: -.2 });
     rbox(sm, [0, .77, -2.6], [2.26, .2, .05], WH, .04, { emis: -.3 });
     rbox(sm, [0, 1.5, -2.5], [1.5, .06, .26], WH, .03, { emis: -.3 });                                    // lábio do aerofólio
-    tube(sm, [[.7, .3, -2.4], [.7, .3, -2.75]], .06, CR, { seg: 7, emis: -.5 });                         // escapamento
+    const EX = [[.7, .3, -2.75]];                                                                       // pontas dos escapamentos (o turbo sai só daqui)
+    for (const e of EX) tube(sm, [[e[0], e[1], e[2] + .35], e], .06, CR, { seg: 7, emis: -.5 });          // escapamento
     // ---- detalhes laterais ----
     doorLine(sm, .45, 1.42, 1.25, 1.33, "#3b3544"); doorLine(sm, -.68, 1.42, 1.25, 1.33, "#3b3544");
     for (const s of [-1, 1]) rbox(sm, [s * (sideX(1.16, 1.42, 1.25, 1.33) + .012), 1.16, -.36], [.03, .05, .22], DK, .015);   // maçanetas
@@ -97,7 +98,7 @@
     seat(sm, 0, -.3, "#2c2634", "#403852", { w: 1.0 });
     rbox(sm, [0, 1.17, .55], [2.3, .26, .6], INT, .08, { emis: -.15 }); rbox(sm, [0, 1.36, .4], [.7, .2, .34], DK, .06, { emis: -.15 }); rbox(sm, [0, .95, .2], [.5, .4, .5], DK, .06);
     tube(sm, [[0, 1.36, .4], [0, 1.5, .14]], .05, DK, { seg: 6 });                                        // coluna de direção
-    return assemble(gl, id, { sm, post: carAO(ZW, 1.14, .42), wheel: { R: .42, W: .5, rimK: .72, rim: "#c3c1cc", lip: "#dcdae4", dark: "#26212c", disc: "#7b7888", spokes: 8, sw: .08, hub: "#dcdae4", tire: "#27222d" }, wf: ZW[0], wr: ZW[1], wx: 1.14,
+    return assemble(gl, id, { sm, post: carAO(ZW, 1.14, .42), wheel: { R: .42, W: .5, rimK: .72, rim: "#c3c1cc", lip: "#dcdae4", dark: "#26212c", disc: "#7b7888", spokes: 8, sw: .08, hub: "#dcdae4", tire: "#27222d" }, wf: ZW[0], wr: ZW[1], wx: 1.14, ex: EX,
       drv: { z: -.55, ty: 1.42, tz: .2, hy: 2.7, hz: -.1, hs: 1.18, sx: .46, sy: .3, sz: .02 }, steer: { y: 1.5, z: .14, r: .34 } });
   }
 
@@ -143,13 +144,14 @@
     rbox(sm, [0, 1.12, -2.9], [2.5, .34, .06], DK, .03); rbox(sm, [0, 1.1, -2.94], [2.3, .15, .04], RED, .02, { emis: .85 }); rbox(sm, [0, 1.1, -2.945], [.5, .15, .04], "#b9bcc7", .02, { emis: -.4 });
     tube(sm, [[-1.4, .66, -2.5], [-1.3, .66, -2.78], [-1.1, .66, -2.96], [1.1, .66, -2.96], [1.3, .66, -2.78], [1.4, .66, -2.5]], .07, CH, { seg: 6, capS: .5, capE: .5, emis: -.7 });
     rbox(sm, [0, .82, -2.94], [.62, .2, .03], "#ece9f2", .02, { emis: -.15 });
-    for (const x of [-.8, .8]) tube(sm, [[x, .4, -2.75], [x, .4, -3.08]], .06, CH, { seg: 7, emis: -.7 });
+    const EX = [[-.8, .4, -3.08], [.8, .4, -3.08]];
+    for (const e of EX) tube(sm, [[e[0], e[1], e[2] + .33], e], .06, CH, { seg: 7, emis: -.7 });
     rbox(sm, [0, 1.55, -1.6], [1.96, .04, 1.2], "#44444c", .015, { emis: -.4 }); rbox(sm, [0, 1.575, -1.6], [1.72, .014, .98], "#15141b", .006, { emis: -.85 });
     // interior
     seat(sm, 0, -.4, "#26202b", "#3a3144", { w: 1.05 });
     rbox(sm, [0, 1.16, .34], [2.35, .26, .55], INT, .08, { emis: -.12 }); rbox(sm, [0, 1.36, .22], [.8, .18, .3], BK, .06); rbox(sm, [0, .95, .0], [.5, .4, .5], BK, .06);
     tube(sm, [[0, 1.34, .22], [0, 1.44, .06]], .05, BK, { seg: 6 });
-    return assemble(gl, id, { sm, post: carAO(ZW, 1.2, .43), wheel: { R: .43, W: .52, rimK: .62, rim: "#b9bcc7", lip: "#e4e6ee", dark: "#25212b", disc: "#7b7888", spokes: 5, sw: .14, hub: "#e4e6ee", tire: "#26212b" }, wf: ZW[0], wr: ZW[1], wx: 1.2,
+    return assemble(gl, id, { sm, post: carAO(ZW, 1.2, .43), wheel: { R: .43, W: .52, rimK: .62, rim: "#b9bcc7", lip: "#e4e6ee", dark: "#25212b", disc: "#7b7888", spokes: 5, sw: .14, hub: "#e4e6ee", tire: "#26212b" }, wf: ZW[0], wr: ZW[1], wx: 1.2, ex: EX,
       drv: { z: -.6, ty: 1.4, tz: .2, hy: 2.66, hz: -.1, hs: 1.18, sx: .46, sy: .3, sz: .02 }, steer: { y: 1.46, z: .08, r: .34 } });
   }
 
@@ -195,14 +197,15 @@
     rbox(sm, [0, 1.04, -2.6], [2.4, .3, .08], DK, .05);
     for (const s of [-1, 1]) for (const x of [.5, 1.0]) disc(sm, [s * x, 1.04, -2.65], [0, 0, -1], .11, RED, { seg: 12, emis: .9 });
     rbox(sm, [0, .62, -2.58], [.66, .14, .03], "#ece9f2", .02, { emis: -.15 }); rbox(sm, [0, .5, -2.52], [2.1, .08, .3], BK, .03);
-    tube(sm, [[.6, .34, -2.45], [.6, .34, -2.72]], .05, CR, { seg: 7 }); tube(sm, [[.8, .34, -2.45], [.8, .34, -2.72]], .05, CR, { seg: 7 });
+    const EX = [[.6, .34, -2.72], [.8, .34, -2.72]];
+    for (const e of EX) tube(sm, [[e[0], e[1], e[2] + .27], e], .05, CR, { seg: 7 });
     rbox(sm, [0, 1.42, -2.28], [2.1, .06, .5], WH, .03, { rot: [.1, 0, 0], emis: -.3 }); rbox(sm, [0, 1.35, -2.26], [2.0, .03, .46], BK, .01, { rot: [.1, 0, 0] });
     for (const s of [-1, 1]) { rbox(sm, [s * 1.08, 1.34, -2.3], [.05, .34, .54], WH, .02); tube(sm, [[s * .5, 1.12, -2.2], [s * .5, 1.4, -2.28]], .045, WH, { seg: 5 }); }
     // interior
     seat(sm, 0, -.6, "#26202b", "#3a3144", { w: 1.0, y: .6 });
     rbox(sm, [0, 1.02, .22], [2.1, .24, .52], INT, .08, { emis: -.12 }); rbox(sm, [0, 1.22, .06], [.7, .18, .28], DK, .06); rbox(sm, [0, .82, -.05], [.5, .4, .5], DK, .06);
     tube(sm, [[0, 1.2, .06], [0, 1.28, -.14]], .05, DK, { seg: 6 });
-    return assemble(gl, id, { sm, post: carAO(ZW, 1.17, .42), wheel: { R: .42, W: .5, rimK: .68, rim: "#c9c7d3", lip: "#e2e0ea", dark: "#26212c", disc: "#8b8896", cal: "#e83040", calAt: .9, calW: .9, spokes: 5, sw: .12, hub: "#e2e0ea", tire: "#27222d" }, wf: ZW[0], wr: ZW[1], wx: 1.17,
+    return assemble(gl, id, { sm, post: carAO(ZW, 1.17, .42), wheel: { R: .42, W: .5, rimK: .68, rim: "#c9c7d3", lip: "#e2e0ea", dark: "#26212c", disc: "#8b8896", cal: "#e83040", calAt: .9, calW: .9, spokes: 5, sw: .12, hub: "#e2e0ea", tire: "#27222d" }, wf: ZW[0], wr: ZW[1], wx: 1.17, ex: EX,
       drv: { z: -.78, ty: 1.2, tz: .2, hy: 2.5, hz: -.1, hs: 1.18, sx: .46, sy: .3, sz: .02 }, steer: { y: 1.26, z: -.24, r: .34 } });
   }
 
@@ -245,14 +248,15 @@
     for (const s of [-1, 1]) rbox(sm, [s * (sideX(1.0, 1.38, 1.24, 1.14, .68) + .012), 1.0, -.2], [.03, .045, .2], BLd, .015);
     // traseira: para-choque preto com difusor, escapamentos, asa grande
     rbox(sm, [0, .5, -2.62], [2.3, .34, .1], BK, .05); rbox(sm, [0, .78, -2.64], [.62, .15, .03], "#ece9f2", .02, { emis: -.15 }); rbox(sm, [0, 1.0, -2.6], [1.0, .26, .05], BLd, .03);
-    for (const x of [-.55, .55]) tube(sm, [[x, .4, -2.5], [x, .4, -2.78]], .06, CR, { seg: 7, emis: -.6 });
+    const EX = [[-.55, .4, -2.78], [.55, .4, -2.78]];
+    for (const e of EX) tube(sm, [[e[0], e[1], e[2] + .28], e], .06, CR, { seg: 7, emis: -.6 });
     rbox(sm, [0, 1.74, -2.28], [2.5, .07, .62], BL, .03, { rot: [.1, 0, 0], emis: -.35 }); rbox(sm, [0, 1.71, -2.3], [2.4, .03, .56], CB, .01, { rot: [.1, 0, 0] });
     for (const s of [-1, 1]) { rbox(sm, [s * 1.26, 1.66, -2.3], [.06, .42, .64], BK, .02); tube(sm, [[s * .55, 1.2, -2.2], [s * .55, 1.7, -2.3]], .05, BK, { seg: 5 }); }
     // interior
     seat(sm, 0, -.45, "#262029", "#3a3144", { w: 1.0 }); seat(sm, 0, -1.2, "#262029", "#3a3144", { w: 1.0 });
     rbox(sm, [0, 1.12, .5], [2.3, .26, .6], INT, .08, { emis: -.12 }); rbox(sm, [0, 1.32, .36], [.7, .2, .32], BK, .06); rbox(sm, [0, .9, .1], [.5, .4, .5], BK, .06);
     tube(sm, [[0, 1.3, .36], [0, 1.34, .02]], .05, BK, { seg: 6 });
-    return assemble(gl, id, { sm, post: carAO(ZW, 1.15, .42), wheel: { R: .42, W: .5, rimK: .72, rim: "#5a6cae", lip: "#a9b6ee", dark: "#1c1a2c", disc: "#8a8796", cal: "#d9a43a", calAt: .9, calW: .9, spokes: 6, sw: .085, twin: true, hub: "#a9b6ee", tire: "#26212b" }, wf: ZW[0], wr: ZW[1], wx: 1.15,
+    return assemble(gl, id, { sm, post: carAO(ZW, 1.15, .42), wheel: { R: .42, W: .5, rimK: .72, rim: "#5a6cae", lip: "#a9b6ee", dark: "#1c1a2c", disc: "#8a8796", cal: "#d9a43a", calAt: .9, calW: .9, spokes: 6, sw: .085, twin: true, hub: "#a9b6ee", tire: "#26212b" }, wf: ZW[0], wr: ZW[1], wx: 1.15, ex: EX,
       drv: { z: -.5, ty: 1.3, tz: .2, hy: 2.62, hz: -.1, hs: 1.18, sx: .46, sy: .3, sz: .02 }, steer: { y: 1.32, z: .0, r: .34 } });
   }
   Object.assign(window.Models.cars, { ae86, challenger, rx7, wrx });

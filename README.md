@@ -44,6 +44,8 @@ Esta versão inclui corridas 3D (ver docs/PROJECT.md).
 
 O menu ocupa toda a área disponível da janela desde o início. Para entrar no modo de tela cheia real (ocultando as barras do navegador), o jogo solicita essa permissão na primeira interação com mouse ou teclado, conforme as regras de segurança do Chrome e do Edge. Também é possível alternar o modo pela opção **TELA CHEIA** no painel de opções.
 
+O **ESC não fecha mais a tela cheia** no Chrome e no Edge (o jogo pede ao navegador o controle da tecla): ele continua servindo para voltar e pausar. Para sair da tela cheia use o botão **TELA CHEIA** nas opções. Limites do navegador: segurar o ESC por cerca de 2 segundos ainda sai da tela cheia, e Firefox e Safari não permitem esse bloqueio.
+
 ## Escolha do modo de exibição
 
 Ao abrir o jogo, escolha **TELA CHEIA** ou **MODO JANELA**. A animação de abertura e o carregamento do cenário começam somente depois dessa escolha. Se o navegador bloquear a tela cheia, o jogo continua em modo janela.
@@ -65,6 +67,10 @@ A confirmação de saída não mostra o botão **VOLTAR**. O botão permanece oc
 
 ## Corrida
 Controles: ↑↓←→ ou WASD dirigem, Espaço faz drift, Tab dá zoom no minimapa e R olha para trás. Consulte `docs/CONTROLS.md` ou OPÇÕES → CONTROLES.
+
+## Efeitos da corrida
+
+Sombra macia que segue a forma do carro e o relevo, fumaça e faíscas saindo das duas rodas traseiras durante o drift, e chamas de turbo que saem só dos escapamentos reais de cada carro (um na Lilly, dois nos outros). Código em `src/js/race/fx.js` e `src/js/race/race.js`; detalhes em `docs/PROJECT.md`.
 
 ## Modelos 3D
 

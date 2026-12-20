@@ -19,7 +19,7 @@
   const yen2 = n => Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const rollReward = place => { const [a, b] = REWARD_RANGE[Math.min(place - 1, 3)]; return Math.round((a + Math.random() * (b - a)) * 100) / 100; };
 
-  let gfx = null, track = null, racers = [], player = null, cam = null, parts = [], dyn = null;
+  let gfx = null, track = null, racers = [], player = null, cam = null, parts = [];
   let phase = "idle", clock = 0, raceTime = 0, phaseT = 0, active = false, paused = false, loopId = 0, last = 0, acc = 0;
   let cfg = { character: "lilly", map: "toquio" }, finishOrder = [], keys = {}, uiMode = null, uiIndex = 0, toastT = 0, wrongT = 0, goBoost = false;
   let vlimit = null, wallet = 0, mapBase = null, bestLap = Infinity, driftBoosts = 0, finishT = 0, shake = 0;
@@ -128,12 +128,8 @@
     r.roll = damp(r.roll, Math.atan2(l1 - r1, 2.4), 12, dt);
     r.hop += r.hopV * dt; r.hopV -= 22 * dt; if (r.hop < 0) { r.hop = 0; r.hopV = 0; }
     r.spin += r.vF * dt / (.42 * CAR_SCALE);
-    // efeitos
-    const sp = Math.abs(r.vF);
-    if (r.drift && sp > 20) { const lv = r.driftLv, col = lv ? DRIFT_LV[lv - 1].c : "#ffffff"; for (const sx of [-1, 1]) if (Math.random() < .7) sparks(r.x - fx2 * 1.5 + rx2 * sx * .95, r.y + .25, r.z - fz2 * 1.5 + rz2 * sx * .95, 1, col, 1); }
-    if (r.boost > 0) flame(r);
-    if (r.off && sp > 8 && Math.random() < .6) dust(r);
-    if (r.drift && Math.random() < .35) dust(r, true);
+    // efeitos (fumaça nas rodas, faíscas do drift, chamas dos escapamentos)
+    emitFx(r, dt);
   }
   function endDrift(r, silent) {
     if (r.drift && !silent && r.driftLv > 0) { const L = DRIFT_LV[r.driftLv - 1]; r.boost = Math.max(r.boost, L.boost); r.vF += 4; r.vx += Math.sin(r.h) * 4; r.vz += Math.cos(r.h) * 4; r.hopV = 3; if (r.isPlayer) { toast(L.name, L.c); driftBoosts++; shake = Math.max(shake, .3); } }
@@ -238,17 +234,108 @@
   }
 
   // ---------- partículas ----------
-  const PMAX = 1400;
+  const PMAX = 1800;
   function spawn(p) { if (parts.length < PMAX) parts.push(p); }
   const hexc = c => { const n = parseInt(c.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  // faíscas de batida (parede e outros carros): quadradinhos brilhantes, como sempre foram
   function sparks(x, y, z, n, col, up = 0) { const c = hexc(col); for (let i = 0; i < n; i++) spawn({ x, y, z, vx: (Math.random() - .5) * 7, vy: 2 + Math.random() * 5 + up * 2, vz: (Math.random() - .5) * 7, life: .35 + Math.random() * .3, max: .65, size: .22 + Math.random() * .16, c, em: 1, g: 16, a: 1 }); }
-  function dust(r, white) { const c = white ? [.9, .85, 1] : [.62, .5, .42]; spawn({ x: r.x - Math.sin(r.h) * 2, y: r.y + .4, z: r.z - Math.cos(r.h) * 2, vx: (Math.random() - .5) * 3 - r.vx * .1, vy: 1 + Math.random() * 1.5, vz: (Math.random() - .5) * 3 - r.vz * .1, life: .7, max: .7, size: .35 + Math.random() * .3, c, em: .2, g: -.5, a: .32, grow: 1.1 }); }
-  function flame(r) { const fx = Math.sin(r.h), fz = Math.cos(r.h); for (const sx of [-1, 1]) { const rx = -fz, rz = fx; spawn({ x: r.x - fx * 2.5 + rx * .5 * sx * 1, y: r.y + .6, z: r.z - fz * 2.5 + rz * .5 * sx, vx: -fx * 14 + r.vx * .5, vy: .3, vz: -fz * 14 + r.vz * .5, life: .22, max: .22, size: .3, c: Math.random() < .5 ? [1, .55, .2] : [1, .3, .85], em: 1, g: 0, a: 1, grow: -1.5 }); } }
   const CONF = ["#ff4fc3", "#ffd84f", "#4fe8ff", "#a46bff", "#ffffff", "#ff9fd0"];
   function confetti(r, n) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, c = hexc(CONF[(Math.random() * CONF.length) | 0]); spawn({ x: r.x + Math.cos(a) * (4 + Math.random() * 5), y: r.y + 9 + Math.random() * 6, z: r.z + Math.sin(a) * (4 + Math.random() * 5), vx: r.vx * .85 + (Math.random() - .5) * 4, vy: -1 - Math.random() * 3, vz: r.vz * .85 + (Math.random() - .5) * 4, life: 3.2, max: 3.2, size: .13 + Math.random() * .11, c, em: .9, g: 2.2, a: 1, flutter: Math.random() * 6 }); } }
   function updateParts(dt) {
-    for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.life -= dt; if (p.life <= 0) { parts[i] = parts[parts.length - 1]; parts.pop(); continue; }
-      p.vy -= p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.flutter) { p.x += Math.sin(clock * 5 + p.flutter) * .06; p.z += Math.cos(clock * 4 + p.flutter) * .06; } if (p.grow) p.size = Math.max(.05, p.size + p.grow * dt); }
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i]; p.life -= dt;
+      if (p.life <= 0) { parts[i] = parts[parts.length - 1]; parts.pop(); continue; }
+      if (p.drag) { const d = Math.exp(-p.drag * dt); p.vx *= d; p.vz *= d; p.vy *= Math.exp(-p.drag * .4 * dt); }
+      if (p.swirl) { const an = p.swirl * dt, c = Math.cos(an), s = Math.sin(an), tx = p.tx; p.tx = tx * c - p.tz * s; p.tz = tx * s + p.tz * c; }   // turbulência: o redemoinho gira devagar
+      p.vy -= p.g * dt; p.x += (p.vx + (p.tx || 0)) * dt; p.y += p.vy * dt; p.z += (p.vz + (p.tz || 0)) * dt;
+      if (p.spin) p.rot += p.spin * dt;
+      if (p.flutter) { p.x += Math.sin(clock * 5 + p.flutter) * .06; p.z += Math.cos(clock * 4 + p.flutter) * .06; }
+      if (p.grow) p.size = Math.max(.05, p.size + p.grow * dt);
+    }
+  }
+
+  // ---------- pose do carro no mundo ----------
+  // A mesma pose desenha o modelo e posiciona os efeitos (rodas, escapamentos): nada fica solto do carro.
+  function carPose(r) {
+    const lean = clamp(r.vR / 40, -.3, .3) * .6, tilt = r.drift ? -r.drift * .06 : 0;
+    return { p: [r.x, r.y + r.hop * .5 + .02, r.z], r: [r.pitch, r.h + (r.drift ? r.drift * -.03 : 0), r.roll + lean + tilt] };
+  }
+  const poseM = new Float32Array(16);
+  const carMatrix = (r, out = poseM) => { const q = carPose(r); return gfx.M.trs(out, q.p, q.r[0], q.r[1], q.r[2], CAR_SCALE); };
+  const xf = (m, x, y, z) => [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
+
+  // ---------- efeitos que nascem nas rodas e nos escapamentos ----------
+  // Tudo sai de pontos reais do carro (contato de cada pneu traseiro, ponta de cada escapamento) na pose do momento,
+  // em ritmo fixo por segundo (acumulador) e espalhado entre a posição anterior e a atual, então forma rastro contínuo
+  // em qualquer velocidade ou taxa de quadros.
+  function emitRate(arr, i, rate, dt, fn) {
+    const a0 = arr[i] || 0, add = rate * dt, n = Math.floor(a0 + add);
+    for (let q = 1; q <= n; q++) fn(add > 0 ? clamp((q - a0) / add, 0, 1) : 1);
+    arr[i] = a0 + add - n;
+  }
+  const SMOKE = { c0: [.96, .94, 1], c1: [.64, .61, .78] }, DIRT = { c0: [.7, .57, .45], c1: [.5, .42, .38] };
+  function puffP(x, y, z, vx, vy, vz, o) {
+    spawn({ k: "puff", x, y, z, vx, vy, vz, life: o.life, max: o.life, s0: o.s0, s1: o.s1, a: o.a, c0: o.c0, c1: o.c1, em: o.em, rot: Math.random() * TAU, spin: rnd(-.9, .9), seed: Math.random(), drag: o.drag, g: o.g,
+      swirl: rnd(-1.2, 1.2), tx: rnd(-1, 1) * o.turb, tz: rnd(-1, 1) * o.turb });
+  }
+  function emitFx(r, dt) {
+    if (dt <= 0 || !r.car) return;
+    const F = r.fx || (r.fx = { smoke: [0, 0], spark: [0, 0], dirt: [0, 0], trail: [0, 0], ember: [0, 0], prev: null, prevTip: [], k: 0, pop: 0, bPrev: 0, flame: 0 });
+    const car = r.car, m = carMatrix(r), sp = Math.abs(r.vF), is = 1 / CAR_SCALE;
+    const fw = [m[8] * is, m[9] * is, m[10] * is], lf = [m[0] * is, m[1] * is, m[2] * is];   // frente e esquerda do carro, no mundo
+    // ---- rodas traseiras: o ponto de contato real de cada pneu ----
+    const rw = [car.wheels[2], car.wheels[3]], cur = rw.map(w => xf(m, w.p[0], .03, w.p[2]));
+    let prev = F.prev; if (!prev || Math.hypot(prev[0][0] - cur[0][0], prev[0][2] - cur[0][2]) > 6) prev = cur; F.prev = cur;
+    const drifting = !!r.drift && sp > 10, dirty = r.off && sp > 8;
+    const spd = clamp(sp / 85, 0, 1), slip = clamp(Math.abs(r.vR) / 15, 0, 1), power = (.5 + .5 * slip) * (.55 + .45 * spd);   // mais derrapagem e velocidade = mais fumaça
+    const lv = r.driftLv, scol = hexc(lv ? DRIFT_LV[lv - 1].c : "#ffffff");
+    for (let i = 0; i < 2; i++) {
+      const side = rw[i].p[0] > 0 ? 1 : -1, A = cur[i], Bp = prev[i], ox = lf[0] * side, oz = lf[2] * side, ol = Math.hypot(ox, oz) || 1, nx = ox / ol, nz = oz / ol;   // (nx,nz): para fora do carro
+      const at = f => [lerp(Bp[0], A[0], f), lerp(Bp[1], A[1], f), lerp(Bp[2], A[2], f)];
+      if (drifting) {
+        // fumaça: as duas rodas traseiras sempre juntas; herda parte da velocidade do carro e se abre para fora
+        emitRate(F.smoke, i, 14 + 22 * power, dt, f => {
+          const q = at(f), k = rnd(.36, .55), pw = .8 + .4 * power;
+          puffP(q[0] + rnd(-.08, .08), q[1] + .12, q[2] + rnd(-.08, .08), r.vx * k + nx * rnd(.7, 2.6) - fw[0] * rnd(.2, 1.4), rnd(.6, 1.8), r.vz * k + nz * rnd(.7, 2.6) - fw[2] * rnd(.2, 1.4),
+            { life: rnd(.7, 1.05), s0: rnd(.3, .44) * pw, s1: rnd(1.1, 1.65) * pw, a: .56 * (.6 + .4 * power), c0: SMOKE.c0, c1: SMOKE.c1, em: .4, drag: 1.3, g: -.7, turb: 1.0 });
+        });
+        // faíscas na cor do nível do drift, em risco, saindo do pneu
+        emitRate(F.spark, i, (lv ? 30 : 13) * (.6 + .4 * spd), dt, f => {
+          const q = at(f), up = rnd(1.6, 4.6), back = rnd(2.5, 7.5), out = rnd(1.2, 4.6), cvx = r.vx * .8, cvz = r.vz * .8, l = rnd(.26, .5);
+          spawn({ k: "streak", x: q[0], y: q[1] + .08, z: q[2], vx: cvx - fw[0] * back + nx * out, vy: up, vz: cvz - fw[2] * back + nz * out, cvx, cvz, life: l, max: l, size: rnd(.05, .085), c: scol, g: 14, a: 1, em: 1 });
+        });
+      } else { F.smoke[i] = 0; F.spark[i] = 0; }
+      if (dirty) {
+        emitRate(F.dirt, i, 15 * clamp(sp / 80, .35, 1), dt, f => {
+          const q = at(f), k = rnd(.25, .4);
+          puffP(q[0] + rnd(-.1, .1), q[1] + .1, q[2] + rnd(-.1, .1), r.vx * k + nx * rnd(.4, 1.8), rnd(1, 2.2), r.vz * k + nz * rnd(.4, 1.8),
+            { life: rnd(.7, 1.1), s0: rnd(.34, .5), s1: rnd(1.4, 2.1), a: .36, c0: DIRT.c0, c1: DIRT.c1, em: .25, drag: 1.5, g: -.2, turb: .8 });
+        });
+      } else F.dirt[i] = 0;
+    }
+    // ---- turbo: chama e brasas saem de cada escapamento real do carro (car.exhaust) ----
+    if (r.boost > F.bPrev + .05) F.pop = 1;                                   // turbo novo (faixa ou fim de drift): estouro de ignição
+    F.bPrev = r.boost;
+    F.flame = r.boost > 0 ? Math.min(1, F.flame + dt * 8) : Math.max(0, F.flame - dt * 6);   // acende rápido e apaga suave
+    F.pop = Math.max(0, F.pop - dt * 3);
+    F.k = F.flame * Math.min(1, .3 + r.boost / .45);
+    const ex = car.exhaust || [];
+    for (let i = 0; i < ex.length; i++) {
+      const tip = xf(m, ex[i][0], ex[i][1], ex[i][2]), pt = F.prevTip[i] && Math.hypot(F.prevTip[i][0] - tip[0], F.prevTip[i][2] - tip[2]) < 6 ? F.prevTip[i] : tip; F.prevTip[i] = tip;
+      if (F.k < .04) { F.trail[i] = F.ember[i] = 0; continue; }
+      const ax = -fw[0], ay = -fw[1], az = -fw[2], cvx = r.vx * .85, cvz = r.vz * .85, at = f => [lerp(pt[0], tip[0], f), lerp(pt[1], tip[1], f), lerp(pt[2], tip[2], f)];
+      // rastro de brilho que fica para trás do jato
+      emitRate(F.trail, i, 110 * F.k, dt, f => {
+        const q = at(f), l = rnd(.2, .3);
+        spawn({ k: "glow", x: q[0] + ax * .3, y: q[1] + ay * .3, z: q[2] + az * .3, vx: cvx + ax * rnd(2, 5) + rnd(-.4, .4), vy: rnd(.2, 1), vz: cvz + az * rnd(2, 5) + rnd(-.4, .4), life: l, max: l, s0: rnd(.26, .36), s1: .08, a: .5 * F.k, c0: [1, .6, .26], c1: [.92, .26, .8], rot: Math.random() * TAU, seed: Math.random(), g: -.4 });
+      });
+      // brasas: risquinhos incandescentes jogados para trás
+      emitRate(F.ember, i, 24 * F.k, dt, f => {
+        const q = at(f), l = rnd(.28, .55);
+        spawn({ k: "streak", add: true, x: q[0] + ax * .1, y: q[1] + ay * .1, z: q[2] + az * .1, vx: cvx + ax * rnd(5, 13) + lf[0] * rnd(-2.2, 2.2), vy: rnd(-.4, 2.4), vz: cvz + az * rnd(5, 13) + lf[2] * rnd(-2.2, 2.2), cvx, cvz, life: l, max: l, size: rnd(.04, .07), c: Math.random() < .65 ? [1, .74, .26] : [1, .42, .74], g: 7, a: 1, em: 1 });
+      });
+    }
   }
 
   // ---------- câmera ----------
@@ -310,41 +397,104 @@
     // carros
     for (const r of racers) {
       const car = r.car, cel = r.celebrate;
-      const lean = clamp(r.vR / 40, -.3, .3) * .6, tilt = r.drift ? -r.drift * .06 : 0;
-      car.root.p = [r.x, r.y + r.hop * .5 + .02, r.z];
-      car.root.r = [r.pitch, r.h + (r.drift ? r.drift * -.03 : 0), r.roll + lean + tilt];
+      const q = carPose(r);
+      car.root.p = q.p; car.root.r = q.r;
       for (const w of car.wheels) { w.r = [r.spin, w.front ? -r.steer * .42 + (r.drift ? -r.drift * .1 : 0) : 0, 0]; }
-      window.Models.poseDriver(car, { t: clock + r.hint * .13, steer: r.steer, pitch: clamp(-r.pitch, -.3, .3) + (r.boost > 0 ? .1 : 0), celebrate: cel });
+      window.Models.poseDriver(car, { t: clock + r.hint * .13, steer: r.steer, pitch: clamp(-r.pitch, -.3, .3) + (r.boost > 0 ? .1 : 0), celebrate: cel, celebrateBody: r.celBody || 0 });
       car.root.update(null); gfx.setTint(CAR_TINT); car.root.render(gfx, r.boost > 0 ? .06 : 0); gfx.setTint(null);
     }
-    drawDynamic(view);
+    drawDynamic(view, [ex, ey, ez]);
   }
-  function drawDynamic(view) {
-    const S = window.Gfx.STRIDE, need = (parts.length + racers.length * 8) * 6 * S;
-    if (!dyn || dyn.length < need) dyn = new Float32Array(Math.max(need, PMAX * 6 * S));
-    let n = 0; const d = dyn;
-    const rxv = [view[0], view[4], view[8]], ryv = [view[1], view[5], view[9]];
-    const v = (x, y, z, c, a, em) => { d[n++] = x; d[n++] = y; d[n++] = z; d[n++] = 0; d[n++] = 1; d[n++] = 0; d[n++] = c[0]; d[n++] = c[1]; d[n++] = c[2]; d[n++] = a; d[n++] = em; };
-    // sombras: malha 4x2 que acompanha o relevo (altura do chão em cada ponto), para não sumir em ladeiras
-    for (const r of racers) {
-      const fx = Math.sin(r.h), fz = Math.cos(r.h), rx = -fz, rz = fx, hl = 2.45, hwid = 1.35, c = [.08, .03, .16];
-      const air = clamp((r.hop || 0) * .5, 0, 1.2), al = .4 * (1 - clamp(air / 1.5, 0, .6));
-      const P = [];
-      for (let i = 0; i <= 4; i++) { const row = []; for (let j = 0; j <= 2; j++) {
-        const a = -hl + i * hl * .5, bq = (j - 1) * hwid, x = r.x + fx * a + rx * bq, z = r.z + fz * a + rz * bq;
-        row.push([x, groundAt(x, z, r.hint) + .16, z]); } P.push(row); }
-      for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) {
-        const A = P[i][j], B = P[i][j + 1], C = P[i + 1][j + 1], D = P[i + 1][j];
-        for (const q of [A, B, C, A, C, D]) v(q[0], q[1], q[2], c, al, 0);
+  // sombra macia: três camadas coladas no chão, todas com borda que some aos poucos
+  //  1) sombra projetada pelo sol (grande e leve, deslocada para longe do sol)
+  //  2) sombra de contato, que segue o contorno da pegada do carro e é mais escura junto da lataria
+  //  3) uma mancha sob cada pneu, para o carro "pesar" no asfalto
+  // A altura vem de uma grade de amostras do terreno sob o carro (interpolada), então a sombra acompanha rampas e curvas inclinadas.
+  const SHADOW_C = [.08, .03, .16], gSamp = new Float32Array(7 * 3);
+  function shadowOf(B, r, eye) {
+    const dx0 = r.x - eye[0], dz0 = r.z - eye[2]; if (dx0 * dx0 + dz0 * dz0 > 350 * 350) return;
+    const FX = window.RaceFX, car = r.car, ft = car.foot, K = CAR_SCALE, col = SHADOW_C;
+    const hl = (ft.z1 - ft.z0) / 2 * K, zc = (ft.z1 + ft.z0) / 2 * K, hw = ft.x1 * K;
+    const yaw = r.h + (r.drift ? r.drift * -.03 : 0), fx = Math.sin(yaw), fz = Math.cos(yaw), lx = fz, lz = -fx;
+    const air = clamp((r.hop || 0) * .5 / 1.2, 0, 1), dim = 1 - .55 * air, grow = 1 + .3 * air;       // no ar: mais fraca e mais espalhada
+    const ox = r.x + fx * zc, oz = r.z + fz * zc, NU = 7, NW = 3, gu = hl + 2.2, gw = hw + 1.6;
+    for (let a = 0; a < NU; a++) for (let b = 0; b < NW; b++) {
+      const u = (a / (NU - 1) * 2 - 1) * gu, w = (b / (NW - 1) * 2 - 1) * gw;
+      gSamp[a * NW + b] = groundAt(ox + fx * u + lx * w, oz + fz * u + lz * w, r.hint);
+    }
+    const ground = (x, z) => {
+      const dx = x - ox, dz = z - oz, u = clamp((dx * fx + dz * fz) / gu * .5 + .5, 0, 1) * (NU - 1), w = clamp((dx * lx + dz * lz) / gw * .5 + .5, 0, 1) * (NW - 1);
+      const a = Math.min(NU - 2, Math.floor(u)), b = Math.min(NW - 2, Math.floor(w)), fu = u - a, fw = w - b;
+      return lerp(lerp(gSamp[a * NW + b], gSamp[a * NW + b + 1], fw), lerp(gSamp[(a + 1) * NW + b], gSamp[(a + 1) * NW + b + 1], fw), fu);
+    };
+    // o sol define para onde a sombra projetada cai (limitado, para não ficar comprida demais)
+    const sun = track.env.sun, sl = Math.hypot(sun[0], sun[1], sun[2]) || 1, sy = Math.max(.3, sun[1] / sl);
+    let cx = -sun[0] / sl / sy * .8, cz = -sun[2] / sl / sy * .8; const cl = Math.hypot(cx, cz); if (cl > 1.1) { cx *= 1.1 / cl; cz *= 1.1 / cl; }
+    FX.blob(B, { cx: ox + cx, cz: oz + cz, fx, fz, A: (hl * .95 + .4) * grow, B: (hw * .9 + .4) * grow, n: 2.8, tp: .3, t: [0, .35, .6, .8, 1], al: [.36, .29, .15, .045, 0].map(v => v * dim), col, ground, lift: .11 });
+    FX.blob(B, { cx: ox + cx * .3, cz: oz + cz * .3, fx, fz, A: (hl + .7) * grow, B: (hw + .5) * grow, n: 3.4, tp: .26, t: [0, .5, .72, .87, 1], al: [.62, .62, .39, .11, 0].map(v => v * dim), col, ground, lift: .125 });
+    for (const w of car.wheels) {
+      const wx = r.x + fx * w.p[2] * K + lx * w.p[0] * K, wz = r.z + fz * w.p[2] * K + lz * w.p[0] * K;
+      FX.blob(B, { cx: wx, cz: wz, fx, fz, A: (car.wheelR + .12) * K * grow, B: (car.wheelW / 2 + .1) * K * grow, n: 2.4, tp: 0, t: [0, .55, .85, 1], al: [.42, .3, .07, 0].map(v => v * dim), col, ground, lift: .135, segs: 12 });
+    }
+  }
+
+  // desenho dos efeitos, em quatro passadas: sombras → fumaça/poeira/confete → faíscas coloridas → fogo (luz somada)
+  const fxBuf = new window.RaceFX.Buf(), softList = [], TMPC = [0, 0, 0];
+  function drawDynamic(view, eye) {
+    const FX = window.RaceFX, B = fxBuf, S = window.Gfx.STRIDE; B.reset();
+    const R = [view[0], view[4], view[8]], U = [view[1], view[5], view[9]], segs = []; let st = 0;
+    const cut = o => { if (B.n > st) segs.push([st, B.n, o]); st = B.n; };
+    const near = (x, y, z, d) => { const dx = x - eye[0], dy = y - eye[1], dz = z - eye[2]; return dx * dx + dy * dy + dz * dz < d * d; };
+    // 1) sombras
+    for (const r of racers) shadowOf(B, r, eye);
+    cut({ offset: 1.5 });
+    // 2) fumaça e poeira (de trás para frente) e as partículas quadradas de sempre (confete, faíscas de batida)
+    softList.length = 0;
+    for (const p of parts) if (p.k === "puff" && near(p.x, p.y, p.z, 260)) { const dx = p.x - eye[0], dy = p.y - eye[1], dz = p.z - eye[2]; p._d = dx * dx + dy * dy + dz * dz; softList.push(p); }
+    softList.sort((a, b) => b._d - a._d);
+    for (const p of softList) {
+      const u = 1 - p.life / p.max, grow = 1 - Math.pow(1 - u, 3), fadeIn = .35 + .65 * sstep(u / .05), a = p.a * fadeIn * Math.pow(1 - u, 1.5), k = sstep(u);
+      TMPC[0] = lerp(p.c0[0], p.c1[0], k); TMPC[1] = lerp(p.c0[1], p.c1[1], k); TMPC[2] = lerp(p.c0[2], p.c1[2], k);
+      FX.puff(B, p.x, p.y, p.z, R, U, lerp(p.s0, p.s1, grow), p.rot, TMPC, a * sstep((Math.sqrt(p._d) - 2.4) / 3.2), p.em, p.seed, 12);
+    }
+    for (const p of parts) if (!p.k) {
+      const t = p.life / p.max, a = p.a * Math.min(1, t * 2.2), s = p.size;
+      const ax = R[0] * s, ay = R[1] * s, az = R[2] * s, bx = U[0] * s, by = U[1] * s, bz = U[2] * s;
+      B.reserve(6);
+      for (const [u, w] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) B.v(p.x + ax * u + bx * w, p.y + ay * u + by * w, p.z + az * u + bz * w, p.c[0], p.c[1], p.c[2], a, p.em);
+    }
+    cut();
+    // 3) faíscas do drift (cor do nível do turbo), brasas e rastro de brilho do turbo, por cima da fumaça
+    const streak = p => {
+      const t = p.life / p.max, rx = p.vx - p.cvx, ry = p.vy, rz = p.vz - p.cvz, sp = Math.hypot(rx, ry, rz); if (sp < .01) return;
+      const white = p.add ? 0 : .5 * t;
+      TMPC[0] = lerp(p.c[0], 1, white); TMPC[1] = lerp(p.c[1], 1, white); TMPC[2] = lerp(p.c[2], 1, white);
+      FX.streak(B, p.x, p.y, p.z, rx / sp, ry / sp, rz / sp, clamp(sp * .07, .14, .8) * (.5 + .5 * t), p.size * (.55 + .45 * t), eye, TMPC, p.a * Math.min(1, t * 3), p.em, p.add ? null : p.c);
+    };
+    for (const p of parts) {
+      if (p.k === "streak" && near(p.x, p.y, p.z, 200)) streak(p);
+      else if (p.k === "glow" && near(p.x, p.y, p.z, 160)) {
+        const u = 1 - p.life / p.max, a = p.a * Math.pow(1 - u, 1.2) * Math.min(1, u / .06 + .3);
+        TMPC[0] = lerp(p.c0[0], p.c1[0], u); TMPC[1] = lerp(p.c0[1], p.c1[1], u); TMPC[2] = lerp(p.c0[2], p.c1[2], u);
+        FX.puff(B, p.x, p.y, p.z, R, U, lerp(p.s0, p.s1, u), p.rot, TMPC, a, 1, p.seed);
       }
     }
-    for (const p of parts) {
-      const t = p.life / p.max, a = p.a * Math.min(1, t * 2.2), s = p.size;
-      const ax = rxv[0] * s, ay = rxv[1] * s, az = rxv[2] * s, bx = ryv[0] * s, by = ryv[1] * s, bz = ryv[2] * s;
-      const q = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]];
-      for (const [u, w] of q) v(p.x + ax * u + bx * w, p.y + ay * u + by * w, p.z + az * u + bz * w, p.c, a, p.em);
+    cut();
+    // 4) chamas presas a cada escapamento real do carro
+    const fires = [];
+    for (const r of racers) {
+      const F = r.fx; if (!F || F.k < .03 || !near(r.x, r.y, r.z, 130)) continue;
+      const m = r.car.root.m, is = 1 / CAR_SCALE, ax = -m[8] * is, ay = -m[9] * is, az = -m[10] * is;
+      (r.car.exhaust || []).forEach((e, i) => {
+        const t = xf(m, e[0], e[1], e[2]), o = { x: t[0], y: t[1], z: t[2], ax, ay, az, eye, R, U, k: F.k, pop: F.pop, t: clock, ph: i * 2.1 + r.hint * .37 };
+        FX.flame(B, o); fires.push(o);
+      });
     }
-    gfx.drawDynamic(d, n / S);
+    cut();
+    // 5) clarão da ponta de cada cano (luz somada)
+    for (const o of fires) FX.tipGlow(B, o);
+    cut({ additive: true });
+    for (const [a, b, o] of segs) gfx.drawDynamic(B.d.subarray(a, b), (b - a) / S, o);
   }
 
   // ---------- ranking ----------
@@ -451,7 +601,8 @@
       else if (r.ai) aiThink(r, dt);
       stepRacer(r, go ? dt : dt * 0);
       if (!go) { r.vx = r.vz = 0; r.vF = 0; }
-      r.celebrate = r.finished && r.isPlayer ? damp(r.celebrate, 1, 5, dt) : r.finished ? damp(r.celebrate, .6, 3, dt) : 0;
+      r.celebrate = r.finished && r.isPlayer ? damp(r.celebrate, 1, 5, dt) : r.finished ? damp(r.celebrate, .6, 3, dt) : 0;   // cabeça (ritmo original)
+      r.celBody = r.finished && r.isPlayer ? damp(r.celBody || 0, 1, 2.1, dt) : r.finished ? damp(r.celBody || 0, .6, 1.6, dt) : 0;   // braços e corpo: mais devagar
       // volta completa
       if (go && !r.finished) {
         const lapNow = Math.floor(r.prog / track.length);
@@ -547,5 +698,5 @@
   $("pause-quit").addEventListener("click", () => exitToMenu());
   for (const id of ["fin-again", "fin-continue", "pause-resume", "pause-restart", "pause-quit"]) $(id).addEventListener("pointerenter", () => { const i = uiButtons().indexOf($(id)); if (i >= 0 && i !== uiIndex) { uiIndex = i; refreshUi(); beep("move"); } });
 
-  window.Race = { start, stop, restart, exitToMenu, isActive: () => active, state: () => ({ phase, player, racers, track }), _debug: { get racers() { return racers; }, get cam() { return cam; }, get track() { return track; }, get phase() { return phase; }, setPhase(p) { phase = p; } } };
+  window.Race = { start, stop, restart, exitToMenu, isActive: () => active, state: () => ({ phase, player, racers, track }), _debug: { get racers() { return racers; }, get cam() { return cam; }, get track() { return track; }, get phase() { return phase; }, get parts() { return parts; }, setPhase(p) { phase = p; } } };
 })();
