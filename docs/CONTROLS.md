@@ -48,6 +48,7 @@ Os quatro espaços vazios são indisponíveis e não podem ser confirmados.
 | Espaço (ou Shift), segurando com direção | Drift: acumula turbo azul → laranja → rosa; solte para disparar |
 | Tab (segurar) | Zoom no minimapa |
 | R (segurar) | Olhar para trás |
+| F3 | Mostrar/ocultar o contador de FPS e o nível da qualidade automática |
 | Esc | Pausa (continuar, reiniciar, sair para o menu) |
 
 Fim de prova: ← → alternam entre **CORRER DE NOVO** e **CONTINUAR**; Enter confirma.

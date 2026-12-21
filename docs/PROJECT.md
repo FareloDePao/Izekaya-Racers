@@ -97,13 +97,48 @@ Todos os carros e pilotas foram refeitos do zero a partir das imagens de referê
 - Folha de modelos (ferramenta de desenvolvimento): `tools/model-sheet.html?char=lilly|sofi|yuki|aeris` renderiza as 5 vistas (frente, 3/4 frontal, lateral, 3/4 traseira, elevada) com sombra de contato. Parâmetros: `sc` (escala de resolução), `v` (vista isolada 0–4), `cam=az,el,dist,x,y,z`, `fov`, `cel=1` (pose de vitória), `cb` (quanto dos braços e do corpo já entrou na pose de vitória, 0–1; sem ele vale o mesmo que `cel`), `steer`, `t`, `tint`. Precisa ser aberto por um servidor local (`python -m http.server`).
 
 ## Efeitos da corrida: sombra, fumaça, turbo, comemoração e tela cheia
-- `src/js/race/fx.js` (novo): só monta geometria de efeitos num buffer dinâmico (`RaceFX.Buf`). Discos macios (`puff`, `glowDisc`: centro mais opaco, borda com alfa 0, sem contorno), faíscas em risco (`streak`), fitas de fogo com seção de 5 vértices (`ribbon`), a chama de escapamento (`flame`, `tipGlow`) e a sombra (`blob`).
+- `src/js/race/fx.js`: só monta geometria de efeitos. Partículas macias viram *sprites* (`RaceFX.Spr`, 4 vértices por partícula; o círculo, o perfil de transparência e o contorno irregular são calculados no shader), e o resto vai num buffer de malha (`RaceFX.Buf`): faíscas em risco (`streak`), fitas de fogo com seção de 5 vértices (`ribbon`), a chama de escapamento (`flame`, `tipGlow`) e a sombra (`blob`). Tudo sem alocar objetos por quadro. Veja "Otimização e cores do turbo" no fim deste arquivo.
 - `race.js` decide onde e quando cada efeito nasce. `carPose(r)` é a pose única do carro: é ela que posiciona o modelo e os efeitos, então nada fica solto. `emitFx(r, dt)` roda a cada passo da física:
   - **Fumaça do drift:** nasce do ponto de contato real das duas rodas traseiras (`car.wheels[2]` e `[3]` na pose atual), sempre as duas juntas. Ritmo por segundo (acumulador) e posição interpolada entre o passo anterior e o atual, então o rastro é contínuo em qualquer velocidade. Herda 36–55% da velocidade do carro, abre para fora, sobe um pouco, tem arrasto e turbulência lenta. Quanto mais derrapagem e velocidade, mais fumaça. As nuvens crescem com desaceleração suave, escurecem de leve com a idade, são ordenadas de trás para frente e desaparecem perto da câmera.
   - **Faíscas do drift:** risquinhos na cor do nível do turbo (branco, azul, laranja, rosa), saindo de cada pneu traseiro, com gravidade e velocidade herdada.
   - **Poeira fora da pista:** a mesma nuvem macia, em marrom, saindo das duas rodas traseiras.
   - **Turbo:** cada carro expõe `car.exhaust` (pontas reais dos canos, no espaço do modelo, as mesmas constantes usadas para modelar os tubos em `m64-cars.js`): AE86 da Lilly tem **um** cano no lado esquerdo; Challenger, RX-7 (dois canos do lado esquerdo) e WRX têm dois. A chama, as brasas e o rastro de brilho saem só daí, na pose atual do carro. A intensidade acende rápido, apaga suave e dá um estouro de ignição quando um turbo novo começa. Mistura normal com cores cheias (a pista é clara e luz somada lavaria tudo para branco); só o clarão da ponta do cano é aditivo.
 - Sombra (`shadowOf`): três camadas macias coladas no chão, todas com borda que some aos poucos: sombra projetada pelo sol (deslocada para longe do sol de cada mapa), sombra de contato que segue a pegada do carro (calculada da carroceria em `car.foot`, afinando nas pontas) e uma mancha sob cada pneu. A altura do chão vem de uma grade de 7×3 amostras do terreno (interpolada), então acompanha rampas e curvas inclinadas. No ar fica mais fraca e mais espalhada.
-- `gfx.drawDynamic(floats, count, { additive, offset })`: mistura aditiva opcional e deslocamento de profundidade para as sombras. O desenho é feito em passadas: sombras → fumaça/poeira/confete → faíscas, brasas e rastro → chamas → clarão aditivo.
+- `gfx.drawDynamic(floats, count, { additive, offset })`: malha dinâmica com mistura aditiva opcional e deslocamento de profundidade para as sombras. `gfx.drawSprites(floats, n, { R, U, additive, glow })`: partículas macias (ver abaixo). O desenho é feito em passadas: sombras → fumaça/poeira → confete e faíscas → brasas e rastro → chamas → clarão aditivo.
 - **Comemoração:** a cabeça segue como estava (`cel`, mesmo ritmo e mesma animação). Braços e corpo usam `celebrateBody`, calculado em `race.js` (`r.celBody`) com subida bem mais lenta e partida suave, e balançam em ritmo lento e redondo (aceno a 3,6 rad/s em vez de 9; o quique do tronco deixou de ser um valor absoluto de seno).
 - **Tela cheia sem sair pelo ESC:** `src/js/fullscreen-lock.js` pede ao navegador o controle da tecla ESC (Keyboard Lock) enquanto a página está em tela cheia. No Chrome e no Edge o ESC passa a chegar ao jogo (voltar, pausar) e a tela cheia continua. Para sair: botão TELA CHEIA das Opções. Limites do navegador: segurar o ESC por cerca de 2 s ainda sai da tela cheia (trava de segurança que nenhuma página desliga), Firefox e Safari não oferecem o Keyboard Lock, e uma tela cheia aberta pelo F11 não é afetada.
+
+## Otimização e cores do turbo
+**Por que o jogo ficava pesado.** A versão anterior montava toda nuvem de fumaça como um disco de várias dezenas de vértices, no processador, e reenviava tudo à placa de vídeo a cada quadro (até cerca de 56 mil vértices dinâmicos). Cada nuvem era grande e translúcida, então sobrepunha-se muito (em média ~1,6 telas de área cobertas, até ~4 telas), o que pesa na placa de vídeo, principalmente em notebooks com vídeo integrado e telas de alta densidade. Além disso, o jogo escrevia no HUD (DOM) a cada quadro, desenhava carros fora da tela e não liberava a memória dos carros da corrida anterior.
+
+**O que mudou**
+- **Partículas como sprites** (`gfx.drawSprites`, segundo programa de shader em `gfx.js`): cada nuvem ou brilho é um quadrado de 4 vértices; o disco macio, a borda irregular e a neblina de distância saem do shader. A cor já vem iluminada pelo processador. Isso baixou a geometria da fumaça de ~100 mil para ~19 mil vértices por quadro nos testes.
+- **Menos sobreposição:** o raio de cada nuvem tem teto proporcional ao tamanho na tela, a cauda fraquinha some mais cedo (`a < 0,01` não é desenhado, com rampa suave de entrada), nuvens fora do campo de visão ou muito perto/longe são descartadas e a ordem é de trás para frente.
+- **Cortes de visibilidade:** carros fora do campo de visão não são desenhados (`frustum()` devolve `vis(x,y,z,raio)`), sombras e chamas deles também não.
+- **Sombra:** a sombra projetada só é desenhada com densidade de efeitos acima de 50% e as manchas dos pneus acima de 35%.
+- **HUD:** os textos e cores do HUD só são escritos no DOM quando mudam (cache `hc`); tempo e minimapa atualizam a cada 2 quadros. A medida da tela (`resize`) usa um `ResizeObserver`, sem forçar layout todo quadro.
+- **Memória:** `disposeCar()` libera as malhas dos carros da corrida anterior ao montar uma nova (antes ficavam na placa de vídeo a cada "correr de novo").
+- **Qualidade automática** (`GOV_LV` em `race.js`): o jogo mede o tempo dos quadros em janelas de 20. Abaixo de ~25 FPS desce de nível na primeira janela, abaixo de ~43 FPS desce se durar duas janelas. Cada nível reduz a densidade dos efeitos (fumaça, faíscas, chama) e, do Q3 em diante, também a resolução de renderização:
+
+| Nível | Efeitos | Resolução |
+|---|---|---|
+| Q1 | 100% | 100% |
+| Q2 | 80% | 100% |
+| Q3 | 60% | 88% |
+| Q4 | 45% | 76% |
+| Q5 | 35% | 66% |
+| Q6 | 28% | 56% |
+
+  Só sobe de volta depois de segurar ~60 FPS por 8 janelas e passado um tempo de espera (12 s; dobra, até 120 s, se cair logo depois de subir). Engasgos de mais de 250 ms (carregamento, aba em segundo plano) e os primeiros ~90 quadros não contam. O nível fica salvo no navegador (`localStorage`, chave `izakaya-perf`); no próximo carregamento, a partir do Q4 (ou com qualidade "baixa" nas Opções) o antisserrilhado (MSAA) já nasce desligado. **F3** liga/desliga um contador "N FPS · Qx/6" no canto da corrida. Para voltar ao Q1 na mão: apague `izakaya-perf` do armazenamento local do site.
+- Medidas (só Chromium sem placa de vídeo real, então servem de comparação e não de valor absoluto): com a resolução reduzida ao mínimo, onde o gargalo é geometria e processador, 37,6 ms → 21,4 ms por quadro (26,6 → 46,7 FPS, 1,76× mais rápido). Em resolução cheia, a fumaça continua custando por preenchimento de tela (igual na versão antiga); aí quem ajuda são o teto de tamanho, os cortes e a qualidade automática.
+
+**Cores do turbo.** A chama dos escapamentos agora segue o nível do turbo, não é mais sempre amarela. `emitFx` lê `r.boostLv` e mistura suavemente a paleta atual até a do nível novo (`F.pal`). `boostLv` é gravado quando o turbo começa: `endDrift` usa o nível do drift (1 azul, 2 laranja, 3 rosa), e faixas de turbo da pista e largada perfeita usam o nível 0 (dourado, a chama de antes). Paletas em `RaceFX.PALS` (`PAL_LV` indexa por nível; cada uma tem 4 paradas: núcleo claro → cor cheia → cor profunda → borda):
+
+| Nível | Origem | Cor da chama | HUD |
+|---|---|---|---|
+| 0 | faixa de turbo, largada perfeita | dourado → laranja → rosa | amarelo |
+| 1 | drift curto | azul-claro → azul | `#5ad0ff` |
+| 2 | drift médio | laranja → vermelho | `#ffa13a` |
+| 3 | drift longo | rosa-claro → magenta → violeta | `#ff4fd8` |
+
+O clarão da ponta, as brasas e o rastro de brilho usam a mesma paleta. O número e a posição dos escapamentos continuam vindo de `car.exhaust`.

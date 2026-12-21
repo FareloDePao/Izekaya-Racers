@@ -70,9 +70,12 @@ Controles: ↑↓←→ ou WASD dirigem, Espaço faz drift, Tab dá zoom no mini
 
 ## Efeitos da corrida
 
-Sombra macia que segue a forma do carro e o relevo, fumaça e faíscas saindo das duas rodas traseiras durante o drift, e chamas de turbo que saem só dos escapamentos reais de cada carro (um na Lilly, dois nos outros). Código em `src/js/race/fx.js` e `src/js/race/race.js`; detalhes em `docs/PROJECT.md`.
+Sombra macia que segue a forma do carro e o relevo, fumaça e faíscas saindo das duas rodas traseiras durante o drift, e chamas de turbo que saem só dos escapamentos reais de cada carro (um na Lilly, dois nos outros) e mudam de cor com o nível do turbo: dourado (faixas de turbo e largada perfeita), azul, laranja e rosa (níveis do drift). Código em `src/js/race/fx.js` e `src/js/race/race.js`; detalhes em `docs/PROJECT.md`.
 
 ## Modelos 3D
 
 Pilotas e carros em low poly estilo Nintendo 64 (`src/js/race/m64*.js`). Para rever qualquer combinação em cinco ângulos, abra `tools/model-sheet.html?char=lilly` (ou `sofi`, `yuki`, `aeris`) por um servidor local. Detalhes em `docs/PROJECT.md`.
 
+## Desempenho
+
+Partículas desenhadas como sprites, carros e efeitos fora da tela descartados, HUD escrito só quando muda e memória dos carros liberada entre corridas. Além disso há uma **qualidade automática**: se os quadros por segundo caírem, o jogo reduz primeiro a densidade dos efeitos e depois a resolução, e volta ao normal sozinho quando a máquina aguenta. A tecla **F3** mostra os FPS e o nível ("Q1/6" é o melhor). O nível fica salvo no navegador. Detalhes em `docs/PROJECT.md`.

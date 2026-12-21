@@ -40,7 +40,10 @@
   }
   const hw = () => track.hw;
 
+  // libera as malhas (memória da placa de vídeo) dos carros da corrida anterior
+  function disposeCar(car) { const walk = n => { if (n.mesh) gfx.dispose(n.mesh); n.kids.forEach(walk); }; walk(car.root); }
   function setupRace() {
+    for (const r of racers) disposeCar(r.car);
     const others = window.Models.ORDER.filter(c => c !== cfg.character).sort(() => Math.random() - .5).slice(0, 3);
     const slots = [0, 1, 2, 3].sort(() => Math.random() - .5);
     racers = [makeRacer(cfg.character, true, slots[0]), ...others.map((c, i) => makeRacer(c, false, slots[i + 1]))];
@@ -119,7 +122,7 @@
         const toward = Math.atan2(tmp2.tx, tmp2.tz); r.h += wrapPI(toward - r.h) * .06; if (r.drift) endDrift(r, true); }
     }
     // faixas de turbo
-    for (const p of T.pads) { let di = Math.abs(tmp2.i - p.i); di = Math.min(di, T.N - di); if (di * T.step < p.len / 2 + 2 && Math.abs(tmp2.d - p.lat) < p.w && !r.padHit?.[p.i]) { (r.padHit ||= {})[p.i] = true; r.boost = Math.max(r.boost, 1.3); r.vF = Math.max(r.vF, 0) + 3; r.vx += fx2 * 3; r.vz += fz2 * 3; if (r.isPlayer) { toast("TURBO!", "#ff4fc3"); shake = Math.max(shake, .25); } } else if (di * T.step > 40 && r.padHit?.[p.i]) r.padHit[p.i] = false; }
+    for (const p of T.pads) { let di = Math.abs(tmp2.i - p.i); di = Math.min(di, T.N - di); if (di * T.step < p.len / 2 + 2 && Math.abs(tmp2.d - p.lat) < p.w && !r.padHit?.[p.i]) { (r.padHit ||= {})[p.i] = true; if (1.3 >= r.boost) r.boostLv = 0; r.boost = Math.max(r.boost, 1.3); r.vF = Math.max(r.vF, 0) + 3; r.vx += fx2 * 3; r.vz += fz2 * 3; if (r.isPlayer) { toast("TURBO!", "#ff4fc3"); shake = Math.max(shake, .25); } } else if (di * T.step > 40 && r.padHit?.[p.i]) r.padHit[p.i] = false; }
     // altura, inclinação
     const g = groundAt(r.x, r.z, r.hint);
     const L = 2, f1 = groundAt(r.x + fx2 * L, r.z + fz2 * L, r.hint), b1 = groundAt(r.x - fx2 * L, r.z - fz2 * L, r.hint), l1 = groundAt(r.x - rx2 * 1.2, r.z - rz2 * 1.2, r.hint), r1 = groundAt(r.x + rx2 * 1.2, r.z + rz2 * 1.2, r.hint);
@@ -132,7 +135,7 @@
     emitFx(r, dt);
   }
   function endDrift(r, silent) {
-    if (r.drift && !silent && r.driftLv > 0) { const L = DRIFT_LV[r.driftLv - 1]; r.boost = Math.max(r.boost, L.boost); r.vF += 4; r.vx += Math.sin(r.h) * 4; r.vz += Math.cos(r.h) * 4; r.hopV = 3; if (r.isPlayer) { toast(L.name, L.c); driftBoosts++; shake = Math.max(shake, .3); } }
+    if (r.drift && !silent && r.driftLv > 0) { const L = DRIFT_LV[r.driftLv - 1]; if (L.boost >= r.boost) r.boostLv = r.driftLv; r.boost = Math.max(r.boost, L.boost); r.vF += 4; r.vx += Math.sin(r.h) * 4; r.vz += Math.cos(r.h) * 4; r.hopV = 3; if (r.isPlayer) { toast(L.name, L.c); driftBoosts++; shake = Math.max(shake, .3); } }
     r.drift = 0; r.driftT = 0; r.driftLv = 0;
   }
 
@@ -233,6 +236,39 @@
     i.st = (rr ? 1 : 0) - (l ? 1 : 0); i.th = (k.ArrowUp || k.KeyW) ? 1 : 0; i.br = (k.ArrowDown || k.KeyS) ? 1 : 0; i.dr = !!(k.ShiftLeft || k.ShiftRight || k.Space);
   }
 
+  // ---------- desempenho: qualidade automática ----------
+  // Se o FPS cair, o jogo reduz sozinho a quantidade de efeitos e depois a resolução da imagem; se sobrar folga, volta aos poucos.
+  // Em PCs que seguram 60 FPS o visual fica completo o tempo todo. O nível fica guardado no navegador, então a próxima corrida já começa ajustada.
+  const GOV_LV = [[1, 1], [.8, 1], [.6, .88], [.45, .76], [.35, .66], [.28, .56]];   // [densidade dos efeitos, escala da resolução]
+  const GOV = { on: true, lvl: 0, acc: 0, n: 0, bad: 0, good: 0, skip: 90, upAt: 0, lock: 12000, lastUp: -1e9, fps: 60, show: false, shown: 0 };
+  let FXQ = 1, RESQ = 1;
+  const govApply = () => { const L = GOV_LV[GOV.lvl]; FXQ = L[0]; RESQ = L[1]; };
+  const govSave = () => { try { localStorage.setItem("izakaya-perf", String(GOV.lvl)); } catch (_) {} };
+  try { const v = parseInt(localStorage.getItem("izakaya-perf") || "0", 10); if (v > 0 && v < GOV_LV.length) GOV.lvl = v; } catch (_) {}
+  govApply();
+  function govSample(ms, now) {
+    const G = GOV; G.fps += (1000 / Math.max(ms, 1) - G.fps) * .1;   // média suave, só para o contador
+    if (!G.on) return;
+    if (G.skip > 0) { G.skip--; return; }
+    if (ms > 250) return;                                             // engasgo pontual (carregamento, janela em segundo plano): não conta
+    G.acc += ms; if (++G.n < 20) return;
+    const avg = G.acc / G.n; G.acc = 0; G.n = 0;
+    if (avg > 40) { G.bad += 2; G.good = 0; }                          // abaixo de ~25 FPS: desce já na primeira janela
+    else if (avg > 23) { G.bad++; G.good = 0; }                        // abaixo de ~43 FPS: desce se durar duas janelas
+    else if (avg < 18.5) { G.good++; G.bad = 0; }                      // segura 60 FPS: pode subir de volta depois de um tempo
+    else { G.bad = 0; G.good = 0; }
+    if (G.bad >= 2 && G.lvl < GOV_LV.length - 1) {
+      if (now - G.lastUp < 10000) G.lock = Math.min(120000, G.lock * 2);   // caiu logo depois de subir: espera mais para tentar de novo
+      G.lvl++; G.bad = G.good = 0; G.skip = 24; G.upAt = now + G.lock; govApply(); govSave();
+    } else if (G.good >= 8 && G.lvl > 0 && now >= G.upAt) {
+      G.lvl--; G.bad = G.good = 0; G.skip = 24; G.lastUp = now; govApply(); govSave();
+    }
+  }
+  // contador opcional (tecla F3): quadros por segundo e nível da qualidade automática
+  let fpsEl = null;
+  function fpsToggle() { if (!fpsEl) { fpsEl = document.createElement("div"); fpsEl.className = "fps-meter"; screen.appendChild(fpsEl); } GOV.show = !GOV.show; fpsEl.style.display = GOV.show ? "block" : "none"; GOV.shown = 0; }
+  function fpsUpdate(now) { if (GOV.show && now - GOV.shown > 400) { GOV.shown = now; fpsEl.textContent = `${Math.round(GOV.fps)} FPS · Q${GOV.lvl + 1}/${GOV_LV.length}`; } }
+
   // ---------- partículas ----------
   const PMAX = 1800;
   function spawn(p) { if (parts.length < PMAX) parts.push(p); }
@@ -279,38 +315,41 @@
     spawn({ k: "puff", x, y, z, vx, vy, vz, life: o.life, max: o.life, s0: o.s0, s1: o.s1, a: o.a, c0: o.c0, c1: o.c1, em: o.em, rot: Math.random() * TAU, spin: rnd(-.9, .9), seed: Math.random(), drag: o.drag, g: o.g,
       swirl: rnd(-1.2, 1.2), tx: rnd(-1, 1) * o.turb, tz: rnd(-1, 1) * o.turb });
   }
+  const DRIFT_RGB = DRIFT_LV.map(L => hexc(L.c)), WHITE = [1, 1, 1];
   function emitFx(r, dt) {
     if (dt <= 0 || !r.car) return;
-    const F = r.fx || (r.fx = { smoke: [0, 0], spark: [0, 0], dirt: [0, 0], trail: [0, 0], ember: [0, 0], prev: null, prevTip: [], k: 0, pop: 0, bPrev: 0, flame: 0 });
+    const FX = window.RaceFX, F = r.fx || (r.fx = { smoke: [0, 0], spark: [0, 0], dirt: [0, 0], trail: [0, 0], ember: [0, 0], prev: null, prevTip: [], k: 0, pop: 0, bPrev: 0, flame: 0, pal: FX.PALS.gold.map(c => c.slice()) });
     const car = r.car, m = carMatrix(r), sp = Math.abs(r.vF), is = 1 / CAR_SCALE;
     const fw = [m[8] * is, m[9] * is, m[10] * is], lf = [m[0] * is, m[1] * is, m[2] * is];   // frente e esquerda do carro, no mundo
+    // qualidade automática: com menos partículas, cada uma sai um pouco maior e mais densa, para a nuvem não ficar rala
+    const fq = FXQ, big = 1 + (1 - fq) * .35, den = 1 + (1 - fq) * .25;
     // ---- rodas traseiras: o ponto de contato real de cada pneu ----
     const rw = [car.wheels[2], car.wheels[3]], cur = rw.map(w => xf(m, w.p[0], .03, w.p[2]));
     let prev = F.prev; if (!prev || Math.hypot(prev[0][0] - cur[0][0], prev[0][2] - cur[0][2]) > 6) prev = cur; F.prev = cur;
     const drifting = !!r.drift && sp > 10, dirty = r.off && sp > 8;
     const spd = clamp(sp / 85, 0, 1), slip = clamp(Math.abs(r.vR) / 15, 0, 1), power = (.5 + .5 * slip) * (.55 + .45 * spd);   // mais derrapagem e velocidade = mais fumaça
-    const lv = r.driftLv, scol = hexc(lv ? DRIFT_LV[lv - 1].c : "#ffffff");
+    const lv = r.driftLv, scol = lv ? DRIFT_RGB[lv - 1] : WHITE;
     for (let i = 0; i < 2; i++) {
       const side = rw[i].p[0] > 0 ? 1 : -1, A = cur[i], Bp = prev[i], ox = lf[0] * side, oz = lf[2] * side, ol = Math.hypot(ox, oz) || 1, nx = ox / ol, nz = oz / ol;   // (nx,nz): para fora do carro
       const at = f => [lerp(Bp[0], A[0], f), lerp(Bp[1], A[1], f), lerp(Bp[2], A[2], f)];
       if (drifting) {
         // fumaça: as duas rodas traseiras sempre juntas; herda parte da velocidade do carro e se abre para fora
-        emitRate(F.smoke, i, 14 + 22 * power, dt, f => {
+        emitRate(F.smoke, i, (14 + 22 * power) * fq, dt, f => {
           const q = at(f), k = rnd(.36, .55), pw = .8 + .4 * power;
           puffP(q[0] + rnd(-.08, .08), q[1] + .12, q[2] + rnd(-.08, .08), r.vx * k + nx * rnd(.7, 2.6) - fw[0] * rnd(.2, 1.4), rnd(.6, 1.8), r.vz * k + nz * rnd(.7, 2.6) - fw[2] * rnd(.2, 1.4),
-            { life: rnd(.7, 1.05), s0: rnd(.3, .44) * pw, s1: rnd(1.1, 1.65) * pw, a: .56 * (.6 + .4 * power), c0: SMOKE.c0, c1: SMOKE.c1, em: .4, drag: 1.3, g: -.7, turb: 1.0 });
+            { life: rnd(.7, 1.05), s0: rnd(.3, .44) * pw * big, s1: rnd(1.1, 1.65) * pw * big, a: .56 * (.6 + .4 * power) * den, c0: SMOKE.c0, c1: SMOKE.c1, em: .4, drag: 1.3, g: -.7, turb: 1.0 });
         });
         // faíscas na cor do nível do drift, em risco, saindo do pneu
-        emitRate(F.spark, i, (lv ? 30 : 13) * (.6 + .4 * spd), dt, f => {
+        emitRate(F.spark, i, (lv ? 30 : 13) * (.6 + .4 * spd) * fq, dt, f => {
           const q = at(f), up = rnd(1.6, 4.6), back = rnd(2.5, 7.5), out = rnd(1.2, 4.6), cvx = r.vx * .8, cvz = r.vz * .8, l = rnd(.26, .5);
           spawn({ k: "streak", x: q[0], y: q[1] + .08, z: q[2], vx: cvx - fw[0] * back + nx * out, vy: up, vz: cvz - fw[2] * back + nz * out, cvx, cvz, life: l, max: l, size: rnd(.05, .085), c: scol, g: 14, a: 1, em: 1 });
         });
       } else { F.smoke[i] = 0; F.spark[i] = 0; }
       if (dirty) {
-        emitRate(F.dirt, i, 15 * clamp(sp / 80, .35, 1), dt, f => {
+        emitRate(F.dirt, i, 15 * clamp(sp / 80, .35, 1) * fq, dt, f => {
           const q = at(f), k = rnd(.25, .4);
           puffP(q[0] + rnd(-.1, .1), q[1] + .1, q[2] + rnd(-.1, .1), r.vx * k + nx * rnd(.4, 1.8), rnd(1, 2.2), r.vz * k + nz * rnd(.4, 1.8),
-            { life: rnd(.7, 1.1), s0: rnd(.34, .5), s1: rnd(1.4, 2.1), a: .36, c0: DIRT.c0, c1: DIRT.c1, em: .25, drag: 1.5, g: -.2, turb: .8 });
+            { life: rnd(.7, 1.1), s0: rnd(.34, .5) * big, s1: rnd(1.4, 2.1) * big, a: .36 * den, c0: DIRT.c0, c1: DIRT.c1, em: .25, drag: 1.5, g: -.2, turb: .8 });
         });
       } else F.dirt[i] = 0;
     }
@@ -320,20 +359,23 @@
     F.flame = r.boost > 0 ? Math.min(1, F.flame + dt * 8) : Math.max(0, F.flame - dt * 6);   // acende rápido e apaga suave
     F.pop = Math.max(0, F.pop - dt * 3);
     F.k = F.flame * Math.min(1, .3 + r.boost / .45);
+    // cor do turbo: segue o nível do turbo ativo (azul, laranja, rosa; dourado nas faixas e na largada) e troca suave se o nível mudar com a chama acesa
+    const tp = FX.PAL_LV[r.boostLv || 0], pk = F.flame < .02 ? 1 : 1 - Math.exp(-14 * dt);
+    for (let j = 0; j < 4; j++) for (let c = 0; c < 3; c++) F.pal[j][c] += (tp[j][c] - F.pal[j][c]) * pk;
     const ex = car.exhaust || [];
     for (let i = 0; i < ex.length; i++) {
       const tip = xf(m, ex[i][0], ex[i][1], ex[i][2]), pt = F.prevTip[i] && Math.hypot(F.prevTip[i][0] - tip[0], F.prevTip[i][2] - tip[2]) < 6 ? F.prevTip[i] : tip; F.prevTip[i] = tip;
       if (F.k < .04) { F.trail[i] = F.ember[i] = 0; continue; }
       const ax = -fw[0], ay = -fw[1], az = -fw[2], cvx = r.vx * .85, cvz = r.vz * .85, at = f => [lerp(pt[0], tip[0], f), lerp(pt[1], tip[1], f), lerp(pt[2], tip[2], f)];
-      // rastro de brilho que fica para trás do jato
-      emitRate(F.trail, i, 110 * F.k, dt, f => {
+      // rastro de brilho que fica para trás do jato (cores do nível: meio e ponta da paleta)
+      emitRate(F.trail, i, 110 * F.k * fq, dt, f => {
         const q = at(f), l = rnd(.2, .3);
-        spawn({ k: "glow", x: q[0] + ax * .3, y: q[1] + ay * .3, z: q[2] + az * .3, vx: cvx + ax * rnd(2, 5) + rnd(-.4, .4), vy: rnd(.2, 1), vz: cvz + az * rnd(2, 5) + rnd(-.4, .4), life: l, max: l, s0: rnd(.26, .36), s1: .08, a: .5 * F.k, c0: [1, .6, .26], c1: [.92, .26, .8], rot: Math.random() * TAU, seed: Math.random(), g: -.4 });
+        spawn({ k: "glow", x: q[0] + ax * .3, y: q[1] + ay * .3, z: q[2] + az * .3, vx: cvx + ax * rnd(2, 5) + rnd(-.4, .4), vy: rnd(.2, 1), vz: cvz + az * rnd(2, 5) + rnd(-.4, .4), life: l, max: l, s0: rnd(.26, .36) * big, s1: .08, a: .5 * F.k * den, c0: tp[1], c1: tp[3], rot: Math.random() * TAU, seed: Math.random(), g: -.4 });
       });
       // brasas: risquinhos incandescentes jogados para trás
-      emitRate(F.ember, i, 24 * F.k, dt, f => {
+      emitRate(F.ember, i, 24 * F.k * fq, dt, f => {
         const q = at(f), l = rnd(.28, .55);
-        spawn({ k: "streak", add: true, x: q[0] + ax * .1, y: q[1] + ay * .1, z: q[2] + az * .1, vx: cvx + ax * rnd(5, 13) + lf[0] * rnd(-2.2, 2.2), vy: rnd(-.4, 2.4), vz: cvz + az * rnd(5, 13) + lf[2] * rnd(-2.2, 2.2), cvx, cvz, life: l, max: l, size: rnd(.04, .07), c: Math.random() < .65 ? [1, .74, .26] : [1, .42, .74], g: 7, a: 1, em: 1 });
+        spawn({ k: "streak", add: true, x: q[0] + ax * .1, y: q[1] + ay * .1, z: q[2] + az * .1, vx: cvx + ax * rnd(5, 13) + lf[0] * rnd(-2.2, 2.2), vy: rnd(-.4, 2.4), vz: cvz + az * rnd(5, 13) + lf[2] * rnd(-2.2, 2.2), cvx, cvz, life: l, max: l, size: rnd(.04, .07), c: Math.random() < .65 ? tp[1] : tp[3], g: 7, a: 1, em: 1 });
       });
     }
   }
@@ -383,9 +425,10 @@
   const CAR_TINT = [.88, .87, .92];
   function render() {
     const M = gfx.M, scale = ({ baixa: .55, media: .78, alta: 1 })[window.GameSettings?.get("quality")] ?? 1;
-    const asp = gfx.resize(Math.min(window.devicePixelRatio || 1, 1.5) * scale);
+    const asp = gfx.resize(Math.min(window.devicePixelRatio || 1, 1.5) * scale * RESQ);
     const c = cam, sh = shake * .35, ex = c.x + (Math.random() - .5) * sh, ey = c.y + (Math.random() - .5) * sh, ez = c.z + (Math.random() - .5) * sh;
     const view = M.lookAt([ex, ey, ez], [c.lx, c.ly, c.lz]), proj = M.persp(c.fov * Math.PI / 180, asp, .6, 5200), vp = M.mul(proj, view);
+    const eyeP = [ex, ey, ez], vis = frustum(view, proj, eyeP);
     gfx.env = track.env; gfx.begin(vp);
     const skyM = M.ident(); skyM[12] = ex; skyM[13] = ey - 40; skyM[14] = ez; gfx.draw(track.skyMesh, skyM, { noFog: true, noCull: true });
     const fxv = c.lx - ex, fzv = c.lz - ez, fl = Math.hypot(fxv, fzv) || 1, hfov = Math.atan(Math.tan(c.fov * Math.PI / 360) * asp), far = track.env.fogR[1] + 140;
@@ -396,6 +439,7 @@
     }
     // carros
     for (const r of racers) {
+      if (!r.isPlayer && !vis(r.x, r.y + 1, r.z, 5.5)) continue;   // carro fora do quadro: nem monta a pose nem desenha
       const car = r.car, cel = r.celebrate;
       const q = carPose(r);
       car.root.p = q.p; car.root.r = q.r;
@@ -403,16 +447,20 @@
       window.Models.poseDriver(car, { t: clock + r.hint * .13, steer: r.steer, pitch: clamp(-r.pitch, -.3, .3) + (r.boost > 0 ? .1 : 0), celebrate: cel, celebrateBody: r.celBody || 0 });
       car.root.update(null); gfx.setTint(CAR_TINT); car.root.render(gfx, r.boost > 0 ? .06 : 0); gfx.setTint(null);
     }
-    drawDynamic(view, [ex, ey, ez]);
+    drawDynamic(view, eyeP, proj, vis);
   }
   // sombra macia: três camadas coladas no chão, todas com borda que some aos poucos
   //  1) sombra projetada pelo sol (grande e leve, deslocada para longe do sol)
   //  2) sombra de contato, que segue o contorno da pegada do carro e é mais escura junto da lataria
   //  3) uma mancha sob cada pneu, para o carro "pesar" no asfalto
   // A altura vem de uma grade de amostras do terreno sob o carro (interpolada), então a sombra acompanha rampas e curvas inclinadas.
+  // Com a qualidade automática baixa, a sombra projetada e as manchas dos pneus saem primeiro (a de contato fica sempre).
   const SHADOW_C = [.08, .03, .16], gSamp = new Float32Array(7 * 3);
-  function shadowOf(B, r, eye) {
-    const dx0 = r.x - eye[0], dz0 = r.z - eye[2]; if (dx0 * dx0 + dz0 * dz0 > 350 * 350) return;
+  const T_CAST = [0, .35, .6, .8, 1], T_CONT = [0, .5, .72, .87, 1], T_TIRE = [0, .55, .85, 1];
+  const A_CAST = [.36, .29, .15, .045, 0], A_CONT = [.62, .62, .39, .11, 0], A_TIRE = [.42, .3, .07, 0], alC = new Float32Array(5), alK = new Float32Array(5), alT = new Float32Array(4);
+  const scaled = (src, dst, k) => { for (let i = 0; i < src.length; i++) dst[i] = src[i] * k; return dst; };
+  function shadowOf(B, r, eye, vis) {
+    const dx0 = r.x - eye[0], dz0 = r.z - eye[2]; if (dx0 * dx0 + dz0 * dz0 > 350 * 350 || !vis(r.x, r.y, r.z, 6)) return;
     const FX = window.RaceFX, car = r.car, ft = car.foot, K = CAR_SCALE, col = SHADOW_C;
     const hl = (ft.z1 - ft.z0) / 2 * K, zc = (ft.z1 + ft.z0) / 2 * K, hw = ft.x1 * K;
     const yaw = r.h + (r.drift ? r.drift * -.03 : 0), fx = Math.sin(yaw), fz = Math.cos(yaw), lx = fz, lz = -fx;
@@ -430,71 +478,113 @@
     // o sol define para onde a sombra projetada cai (limitado, para não ficar comprida demais)
     const sun = track.env.sun, sl = Math.hypot(sun[0], sun[1], sun[2]) || 1, sy = Math.max(.3, sun[1] / sl);
     let cx = -sun[0] / sl / sy * .8, cz = -sun[2] / sl / sy * .8; const cl = Math.hypot(cx, cz); if (cl > 1.1) { cx *= 1.1 / cl; cz *= 1.1 / cl; }
-    FX.blob(B, { cx: ox + cx, cz: oz + cz, fx, fz, A: (hl * .95 + .4) * grow, B: (hw * .9 + .4) * grow, n: 2.8, tp: .3, t: [0, .35, .6, .8, 1], al: [.36, .29, .15, .045, 0].map(v => v * dim), col, ground, lift: .11 });
-    FX.blob(B, { cx: ox + cx * .3, cz: oz + cz * .3, fx, fz, A: (hl + .7) * grow, B: (hw + .5) * grow, n: 3.4, tp: .26, t: [0, .5, .72, .87, 1], al: [.62, .62, .39, .11, 0].map(v => v * dim), col, ground, lift: .125 });
-    for (const w of car.wheels) {
-      const wx = r.x + fx * w.p[2] * K + lx * w.p[0] * K, wz = r.z + fz * w.p[2] * K + lz * w.p[0] * K;
-      FX.blob(B, { cx: wx, cz: wz, fx, fz, A: (car.wheelR + .12) * K * grow, B: (car.wheelW / 2 + .1) * K * grow, n: 2.4, tp: 0, t: [0, .55, .85, 1], al: [.42, .3, .07, 0].map(v => v * dim), col, ground, lift: .135, segs: 12 });
+    if (FXQ > .5) FX.blob(B, { cx: ox + cx, cz: oz + cz, fx, fz, A: (hl * .95 + .4) * grow, B: (hw * .9 + .4) * grow, n: 2.8, tp: .3, t: T_CAST, al: scaled(A_CAST, alC, dim), col, ground, lift: .11 });
+    FX.blob(B, { cx: ox + cx * .3, cz: oz + cz * .3, fx, fz, A: (hl + .7) * grow, B: (hw + .5) * grow, n: 3.4, tp: .26, t: T_CONT, al: scaled(A_CONT, alK, dim), col, ground, lift: .125 });
+    if (FXQ > .35) {
+      scaled(A_TIRE, alT, dim);
+      for (const w of car.wheels) {
+        const wx = r.x + fx * w.p[2] * K + lx * w.p[0] * K, wz = r.z + fz * w.p[2] * K + lz * w.p[0] * K;
+        FX.blob(B, { cx: wx, cz: wz, fx, fz, A: (car.wheelR + .12) * K * grow, B: (car.wheelW / 2 + .1) * K * grow, n: 2.4, tp: 0, t: T_TIRE, al: alT, col, ground, lift: .135, segs: 12 });
+      }
     }
   }
 
-  // desenho dos efeitos, em quatro passadas: sombras → fumaça/poeira/confete → faíscas coloridas → fogo (luz somada)
-  const fxBuf = new window.RaceFX.Buf(), softList = [], TMPC = [0, 0, 0];
-  function drawDynamic(view, eye) {
-    const FX = window.RaceFX, B = fxBuf, S = window.Gfx.STRIDE; B.reset();
-    const R = [view[0], view[4], view[8]], U = [view[1], view[5], view[9]], segs = []; let st = 0;
-    const cut = o => { if (B.n > st) segs.push([st, B.n, o]); st = B.n; };
-    const near = (x, y, z, d) => { const dx = x - eye[0], dy = y - eye[1], dz = z - eye[2]; return dx * dx + dy * dy + dz * dz < d * d; };
+  // Teste de visibilidade (esfera contra o campo de visão da câmera): o que está atrás ou fora do quadro nem é montado nem enviado à placa de vídeo.
+  function frustum(view, proj, eye) {
+    const rx = view[0], ry = view[4], rz = view[8], ux = view[1], uy = view[5], uz = view[9], fx = -view[2], fy = -view[6], fz = -view[10], tx = 1 / proj[0], ty = 1 / proj[5], ex = eye[0], ey = eye[1], ez = eye[2];
+    return (x, y, z, rad) => {
+      const dx = x - ex, dy = y - ey, dz = z - ez, d = dx * fx + dy * fy + dz * fz;
+      if (d < -rad || d > 5200) return false;
+      const dd = d > 0 ? d : 0;
+      return Math.abs(dx * rx + dy * ry + dz * rz) <= dd * tx + rad * 1.2 && Math.abs(dx * ux + dy * uy + dz * uz) <= dd * ty + rad * 1.2;
+    };
+  }
+
+  // Desenho dos efeitos, em passadas (cada uma é uma chamada de desenho):
+  //   sombras → fumaça e poeira (sprites, de trás para frente) → confete e faíscas de batida → faíscas coloridas e brasas
+  //   → rastro de brilho (sprites) → fitas do fogo → corpo do fogo (sprites) → clarão da ponta do cano (sprites, luz somada).
+  // A fumaça nunca cobre mais que uma fração da tela (partículas coladas na lente são encolhidas) e partículas quase invisíveis
+  // ou fora do quadro são puladas: é o que mais pesa na placa de vídeo, e quase não aparece.
+  const fxBuf = new window.RaceFX.Buf(), sprBuf = new window.RaceFX.Spr(), softList = [], jobs = [], TMPC = [0, 0, 0], LIT = [1, 1, 1];
+  const QC = [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
+  function drawDynamic(view, eye, proj, vis) {
+    const FX = window.RaceFX, B = fxBuf, Sp = sprBuf, S = window.Gfx.STRIDE, SPR = window.Gfx.SPR; B.reset(); Sp.reset(); jobs.length = 0;
+    const R = [view[0], view[4], view[8]], U = [view[1], view[5], view[9]], Fw = [-view[2], -view[6], -view[10]], tanX = 1 / proj[0], tanY = 1 / proj[5];
+    const ex = eye[0], ey = eye[1], ez = eye[2];
+    let sb = 0, ss = 0;
+    const cutM = o => { if (B.n > sb) jobs.push({ m: 1, a: sb, b: B.n, o }); sb = B.n; };
+    const cutS = o => { if (Sp.n > ss) jobs.push({ m: 0, a: ss, b: Sp.n, o }); ss = Sp.n; };
+    const near = (x, y, z, d) => { const dx = x - ex, dy = y - ey, dz = z - ez; return dx * dx + dy * dy + dz * dz < d * d; };
+    // luz que o shader principal aplicaria numa superfície voltada para cima: os sprites já saem iluminados
+    const env = track.env, sl = Math.hypot(env.sun[0], env.sun[1], env.sun[2]) || 1, sunY = Math.max(env.sun[1] / sl, 0);
+    for (let i = 0; i < 3; i++) LIT[i] = env.sky[i] + env.sunC[i] * sunY;
     // 1) sombras
-    for (const r of racers) shadowOf(B, r, eye);
-    cut({ offset: 1.5 });
-    // 2) fumaça e poeira (de trás para frente) e as partículas quadradas de sempre (confete, faíscas de batida)
+    for (const r of racers) shadowOf(B, r, eye, vis);
+    cutM({ offset: 1.5 });
+    // 2) fumaça e poeira
     softList.length = 0;
-    for (const p of parts) if (p.k === "puff" && near(p.x, p.y, p.z, 260)) { const dx = p.x - eye[0], dy = p.y - eye[1], dz = p.z - eye[2]; p._d = dx * dx + dy * dy + dz * dz; softList.push(p); }
+    for (const p of parts) {
+      if (p.k !== "puff") continue;
+      const dx = p.x - ex, dy = p.y - ey, dz = p.z - ez, dep = dx * Fw[0] + dy * Fw[1] + dz * Fw[2];
+      if (dep < .7 || dep > 260) continue;                                   // atrás da câmera ou longe demais
+      const u = 1 - p.life / p.max, dd = dx * dx + dy * dy + dz * dz;
+      const aRaw = p.a * (.35 + .65 * FX.sstep(u / .05)) * Math.pow(1 - u, 1.5) * FX.sstep((Math.sqrt(dd) - 2.4) / 3.2);
+      const a = aRaw * FX.sstep((aRaw - .02) / .05);                         // a cauda bem fraca some suave, sem corte seco
+      if (a < .01) continue;                                                 // quase invisível: não vale o custo de preencher pixels
+      const rad = Math.min(lerp(p.s0, p.s1, 1 - Math.pow(1 - u, 3)), .32 * dep * tanY);   // no máximo ~32% da meia altura da tela
+      if (Math.abs(dx * R[0] + dy * R[1] + dz * R[2]) > (dep * tanX + rad) * 1.1 || Math.abs(dx * U[0] + dy * U[1] + dz * U[2]) > dep * tanY + rad) continue;   // fora do quadro
+      p._d = dd; p._r = rad; p._a = a; softList.push(p);
+    }
     softList.sort((a, b) => b._d - a._d);
     for (const p of softList) {
-      const u = 1 - p.life / p.max, grow = 1 - Math.pow(1 - u, 3), fadeIn = .35 + .65 * sstep(u / .05), a = p.a * fadeIn * Math.pow(1 - u, 1.5), k = sstep(u);
-      TMPC[0] = lerp(p.c0[0], p.c1[0], k); TMPC[1] = lerp(p.c0[1], p.c1[1], k); TMPC[2] = lerp(p.c0[2], p.c1[2], k);
-      FX.puff(B, p.x, p.y, p.z, R, U, lerp(p.s0, p.s1, grow), p.rot, TMPC, a * sstep((Math.sqrt(p._d) - 2.4) / 3.2), p.em, p.seed, 12);
+      const k = FX.sstep(1 - p.life / p.max), em = p.em, c0 = p.c0, c1 = p.c1, m0 = LIT[0] * (1 - em) + 1.25 * em, m1 = LIT[1] * (1 - em) + 1.25 * em, m2 = LIT[2] * (1 - em) + 1.25 * em;
+      Sp.add(p.x, p.y, p.z, p._r, p.rot, p.seed, lerp(c0[0], c1[0], k) * m0, lerp(c0[1], c1[1], k) * m1, lerp(c0[2], c1[2], k) * m2, p._a);
     }
-    for (const p of parts) if (!p.k) {
+    cutS({ R, U });
+    // 3) partículas quadradas de sempre (confete, faíscas de batida)
+    for (const p of parts) if (!p.k && vis(p.x, p.y, p.z, 1)) {
       const t = p.life / p.max, a = p.a * Math.min(1, t * 2.2), s = p.size;
       const ax = R[0] * s, ay = R[1] * s, az = R[2] * s, bx = U[0] * s, by = U[1] * s, bz = U[2] * s;
       B.reserve(6);
-      for (const [u, w] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) B.v(p.x + ax * u + bx * w, p.y + ay * u + by * w, p.z + az * u + bz * w, p.c[0], p.c[1], p.c[2], a, p.em);
+      for (let q = 0; q < 12; q += 2) { const u = QC[q], w = QC[q + 1]; B.v(p.x + ax * u + bx * w, p.y + ay * u + by * w, p.z + az * u + bz * w, p.c[0], p.c[1], p.c[2], a, p.em); }
     }
-    cut();
-    // 3) faíscas do drift (cor do nível do turbo), brasas e rastro de brilho do turbo, por cima da fumaça
-    const streak = p => {
-      const t = p.life / p.max, rx = p.vx - p.cvx, ry = p.vy, rz = p.vz - p.cvz, sp = Math.hypot(rx, ry, rz); if (sp < .01) return;
+    cutM();
+    // 4) faíscas do drift (cor do nível do turbo) e brasas do turbo, por cima da fumaça
+    for (const p of parts) {
+      if (p.k !== "streak" || !near(p.x, p.y, p.z, 200) || !vis(p.x, p.y, p.z, 1.5)) continue;
+      const t = p.life / p.max, rx = p.vx - p.cvx, ry = p.vy, rz = p.vz - p.cvz, sp = Math.hypot(rx, ry, rz); if (sp < .01) continue;
       const white = p.add ? 0 : .5 * t;
       TMPC[0] = lerp(p.c[0], 1, white); TMPC[1] = lerp(p.c[1], 1, white); TMPC[2] = lerp(p.c[2], 1, white);
       FX.streak(B, p.x, p.y, p.z, rx / sp, ry / sp, rz / sp, clamp(sp * .07, .14, .8) * (.5 + .5 * t), p.size * (.55 + .45 * t), eye, TMPC, p.a * Math.min(1, t * 3), p.em, p.add ? null : p.c);
-    };
-    for (const p of parts) {
-      if (p.k === "streak" && near(p.x, p.y, p.z, 200)) streak(p);
-      else if (p.k === "glow" && near(p.x, p.y, p.z, 160)) {
-        const u = 1 - p.life / p.max, a = p.a * Math.pow(1 - u, 1.2) * Math.min(1, u / .06 + .3);
-        TMPC[0] = lerp(p.c0[0], p.c1[0], u); TMPC[1] = lerp(p.c0[1], p.c1[1], u); TMPC[2] = lerp(p.c0[2], p.c1[2], u);
-        FX.puff(B, p.x, p.y, p.z, R, U, lerp(p.s0, p.s1, u), p.rot, TMPC, a, 1, p.seed);
-      }
     }
-    cut();
-    // 4) chamas presas a cada escapamento real do carro
+    cutM();
+    // 5) rastro de brilho do turbo (sprites; cores do nível do turbo)
+    for (const p of parts) {
+      if (p.k !== "glow" || !near(p.x, p.y, p.z, 160)) continue;
+      const u = 1 - p.life / p.max, rad = lerp(p.s0, p.s1, u);
+      if (!vis(p.x, p.y, p.z, rad)) continue;
+      const a = p.a * Math.pow(1 - u, 1.2) * Math.min(1, u / .06 + .3); if (a < .01) continue;
+      Sp.add(p.x, p.y, p.z, rad, p.rot, p.seed, lerp(p.c0[0], p.c1[0], u) * 1.25, lerp(p.c0[1], p.c1[1], u) * 1.25, lerp(p.c0[2], p.c1[2], u) * 1.25, a);
+    }
+    cutS({ R, U });
+    // 6) chamas presas a cada escapamento real do carro: fitas (malha) e corpo macio (sprites)
     const fires = [];
     for (const r of racers) {
-      const F = r.fx; if (!F || F.k < .03 || !near(r.x, r.y, r.z, 130)) continue;
+      const F = r.fx; if (!F || F.k < .03 || !near(r.x, r.y, r.z, 130) || !vis(r.x, r.y, r.z, 6)) continue;
       const m = r.car.root.m, is = 1 / CAR_SCALE, ax = -m[8] * is, ay = -m[9] * is, az = -m[10] * is;
       (r.car.exhaust || []).forEach((e, i) => {
-        const t = xf(m, e[0], e[1], e[2]), o = { x: t[0], y: t[1], z: t[2], ax, ay, az, eye, R, U, k: F.k, pop: F.pop, t: clock, ph: i * 2.1 + r.hint * .37 };
-        FX.flame(B, o); fires.push(o);
+        const t = xf(m, e[0], e[1], e[2]), o = { x: t[0], y: t[1], z: t[2], ax, ay, az, eye, R, U, k: F.k, pop: F.pop, t: clock, ph: i * 2.1 + r.hint * .37, pal: F.pal };
+        FX.flame(B, Sp, o); fires.push(o);
       });
     }
-    cut();
-    // 5) clarão da ponta de cada cano (luz somada)
-    for (const o of fires) FX.tipGlow(B, o);
-    cut({ additive: true });
-    for (const [a, b, o] of segs) gfx.drawDynamic(B.d.subarray(a, b), (b - a) / S, o);
+    cutM(); cutS({ R, U });
+    // 7) clarão da ponta de cada cano (luz somada)
+    for (const o of fires) FX.tipGlow(Sp, o);
+    cutS({ R, U, additive: true, glow: true });
+    for (const j of jobs) {
+      if (j.m) gfx.drawDynamic(B.d.subarray(j.a, j.b), (j.b - j.a) / S, j.o);
+      else gfx.drawSprites(Sp.d.subarray(j.a * 4 * SPR, j.b * 4 * SPR), j.b - j.a, j.o);
+    }
   }
 
   // ---------- ranking ----------
@@ -504,7 +594,7 @@
   }
 
   // ---------- HUD ----------
-  const H = { pos: $("hud-pos"), lap: $("hud-lap"), time: $("hud-time"), best: $("hud-best"), speed: $("hud-speed"), drift: $("hud-drift-fill"), center: $("hud-center"), toast: $("hud-toast"), hud: $("race-hud"), keys: $("hud-keys"), total: $("hud-total") };
+  const H = { pos: $("hud-pos"), lap: $("hud-lap"), time: $("hud-time"), best: $("hud-best"), speed: $("hud-speed"), drift: $("hud-drift-fill"), center: $("hud-center"), toast: $("hud-toast"), hud: $("race-hud"), keys: $("hud-keys"), total: $("hud-total"), wrong: $("hud-wrong"), mapBox: $("hud-map-box") };
   let mapBg = null;
   function buildMinimap() {
     const T = track, cv = mapCv, ctx = cv.getContext("2d"), S = cv.width, K = S / 240, b = T.bounds, sc = (S - 24 * K) / Math.max(b.maxX - b.minX, b.maxZ - b.minZ);
@@ -521,22 +611,27 @@
     const ctx = mapCv.getContext("2d"); ctx.clearRect(0, 0, mapCv.width, mapCv.height); if (mapBg) ctx.drawImage(mapBg, 0, 0);
     for (const r of [...racers].reverse()) { const p = track.mm(r.x, r.z); ctx.beginPath(); ctx.arc(p[0], p[1], (r.isPlayer ? 6 : 4.5) * mapCv.width / 240, 0, TAU); ctx.fillStyle = r.def.color; ctx.fill(); ctx.lineWidth = (r.isPlayer ? 2.5 : 1.5) * mapCv.width / 240; ctx.strokeStyle = r.isPlayer ? "#fff" : "#1a0a33"; ctx.stroke(); }
   }
-  function hudReset() { H.center.textContent = ""; H.center.className = "hud-center"; H.toast.className = "hud-toast"; H.best.textContent = ""; H.hud.classList.remove("is-hidden"); }
+  function hudReset() { for (const k in hc) delete hc[k]; H.center.textContent = ""; H.center.className = "hud-center"; H.toast.className = "hud-toast"; H.best.textContent = ""; H.hud.classList.remove("is-hidden"); }
   function toast(text, color = "#ff4fc3") { H.toast.textContent = text; H.toast.style.setProperty("--c", color); H.toast.classList.remove("is-on"); void H.toast.offsetWidth; H.toast.classList.add("is-on"); toastT = 1.4; }
   function bigText(text, cls) { H.center.textContent = text; H.center.className = "hud-center " + (cls || ""); void H.center.offsetWidth; H.center.classList.add("is-pop"); }
+  // O HUD só escreve no DOM quando o valor muda (cada escrita obriga o navegador a recalcular estilo e pintar); tempo e minimapa a 30 Hz.
+  const hc = {}; let hudTick = 0;
+  const setT = (k, el, v) => { if (hc[k] !== v) { hc[k] = v; el.textContent = v; } };
+  const setC = (k, el, on) => { if (hc[k] !== on) { hc[k] = on; el.classList.toggle(k === "w" ? "is-on" : "is-zoom", on); } };
   function updateHud() {
-    const r = player, total = racers.length, lap = clamp(Math.floor(r.prog / track.length) + 1, 1, LAPS);
-    H.pos.textContent = r.place; H.lap.textContent = `${lap}/${LAPS}`; H.time.textContent = fmt(raceTime);
-    H.speed.textContent = Math.min(CAR.dispMax, Math.round(Math.abs(r.vF) / CAR.dispRef * CAR.dispMax));
+    const r = player, total = racers.length, lap = clamp(Math.floor(r.prog / track.length) + 1, 1, LAPS); hudTick++;
+    setT("pos", H.pos, r.place); setT("lap", H.lap, `${lap}/${LAPS}`); if ((hudTick & 1) === 0) setT("time", H.time, fmt(raceTime));
+    setT("speed", H.speed, Math.min(CAR.dispMax, Math.round(Math.abs(r.vF) / CAR.dispRef * CAR.dispMax)));
     const lv = r.drift ? (r.driftLv ? DRIFT_LV[r.driftLv - 1].c : "#ffffff") : "transparent";
     const goal = r.driftLv >= 3 ? 1 : r.driftLv === 2 ? .66 + (r.driftT - DRIFT_LV[1].t) / (DRIFT_LV[2].t - DRIFT_LV[1].t) * .34 : r.driftLv === 1 ? .33 + (r.driftT - DRIFT_LV[0].t) / (DRIFT_LV[1].t - DRIFT_LV[0].t) * .33 : r.driftT / DRIFT_LV[0].t * .33;
-    H.drift.style.width = (r.drift ? clamp(goal, 0, 1) * 100 : r.boost > 0 ? clamp(r.boost, 0, 1) * 100 : 0) + "%"; H.drift.style.background = r.drift ? lv : "#ff9be0";
-    H.total.textContent = total;
+    const dw = (r.drift ? clamp(goal, 0, 1) * 100 : r.boost > 0 ? clamp(r.boost, 0, 1) * 100 : 0).toFixed(1) + "%", dbg = r.drift ? lv : "#ff9be0";
+    if (hc.dw !== dw) { hc.dw = dw; H.drift.style.width = dw; } if (hc.dbg !== dbg) { hc.dbg = dbg; H.drift.style.background = dbg; }
+    setT("total", H.total, total);
     if (toastT > 0 && (toastT -= 1 / 60) <= 0) H.toast.classList.remove("is-on");
     const wrong = phase === "racing" && !r.finished && r.tdot < -.3 && Math.abs(r.vF) > 6;
-    wrongT = wrong ? wrongT + 1 / 60 : 0; $("hud-wrong").classList.toggle("is-on", wrongT > .8);
-    $("hud-map-box").classList.toggle("is-zoom", !!keys.Tab);
-    drawMinimap();
+    wrongT = wrong ? wrongT + 1 / 60 : 0; setC("w", H.wrong, wrongT > .8);
+    setC("z", H.mapBox, !!keys.Tab);
+    if ((hudTick & 1) === 0) drawMinimap();
   }
 
   // ---------- botões (fim de prova/pausa) ----------
@@ -584,7 +679,7 @@
     else if (phase === "countdown") {
       const n = 3 - Math.floor(phaseT / .95); if (n >= 1 && H.center.textContent !== String(n)) { bigText(String(n), "n" + n); beep("move"); }
       if (keys.ArrowUp || keys.KeyW) { if (phaseT > 2.4 && !goBoost) goBoost = true; }
-      if (phaseT >= 2.85) { phase = "racing"; phaseT = 0; raceTime = 0; bigText("GO!", "go"); beep("confirm"); if (goBoost && player) { player.boost = 1.1; toast("LARGADA PERFEITA!", "#ffd84f"); } racers.forEach(r => { r.lapStart = 0; }); setTimeout(() => { if (H.center.textContent === "GO!") H.center.textContent = ""; }, 900); }
+      if (phaseT >= 2.85) { phase = "racing"; phaseT = 0; raceTime = 0; bigText("GO!", "go"); beep("confirm"); if (goBoost && player) { player.boost = 1.1; player.boostLv = 0; toast("LARGADA PERFEITA!", "#ffd84f"); } racers.forEach(r => { r.lapStart = 0; }); setTimeout(() => { if (H.center.textContent === "GO!") H.center.textContent = ""; }, 900); }
     } else if (phase === "racing" || phase === "finished") { raceTime += dt; }
     const go = phase === "racing" || phase === "finished";
     // efeito elástico (jogos antigos): se o jogador abre vantagem, o rival ganha velocidade anormal até alcançá-lo;
@@ -622,15 +717,17 @@
 
   function frame(now) {
     if (!active) return; loopId = requestAnimationFrame(frame);
-    const rawDt = Math.min(.1, (now - last) / 1000 || 0); last = now;
-    if (!paused) { acc += rawDt; let n = 0; while (acc >= STEP && n++ < 5) { update(STEP); acc -= STEP; } if (n >= 5) acc = 0; updateCamera(rawDt, rawDt); }
+    const ms = now - last, rawDt = Math.min(.1, ms / 1000 || 0); last = now;
+    if (!paused) { acc += rawDt; let n = 0; while (acc >= STEP && n++ < 5) { update(STEP); acc -= STEP; } if (n >= 5) acc = 0; updateCamera(rawDt, rawDt); if (phase !== "idle") govSample(ms, now); }
     render(); if (!paused && phase !== "idle") updateHud();
+    fpsUpdate(now);
   }
 
   // ---------- entrada ----------
   const GAME_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "KeyW", "KeyA", "KeyS", "KeyD", "ShiftLeft", "ShiftRight", "Enter", "Escape", "KeyR", "Tab"]);
   document.addEventListener("keydown", e => {
     if (!active) return;
+    if (e.code === "F3") { e.preventDefault(); if (!e.repeat) fpsToggle(); return; }
     if (GAME_KEYS.has(e.code)) e.preventDefault();
     if (window.ScreenTransition?.isBusy()) return;
     if (uiMode) {
@@ -649,7 +746,7 @@
   function resume() { paused = false; $("race-pause").classList.remove("is-on"); setUi(null); last = performance.now(); keys = {}; beep("back"); }
 
   // ---------- ciclo de vida ----------
-  function ensureGfx() { if (!gfx) { gfx = window.Gfx.create(canvas); if (!gfx) throw new Error("WebGL indisponível"); } }
+  function ensureGfx() { if (!gfx) { gfx = window.Gfx.create(canvas, { aa: GOV.lvl < 3 && window.GameSettings?.get("quality") !== "baixa" }); if (!gfx) throw new Error("WebGL indisponível"); } }
   const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
   async function loadTrack(map) {
     const bar = $("race-loading-bar"), pct = v => { bar.style.width = Math.round(v * 100) + "%"; };
@@ -668,7 +765,7 @@
     await loadTrack(cfg.map);
     setupRace(); updateCamera(.016, .016); render();
     $("race-loading").classList.remove("is-on");
-    last = performance.now(); acc = 0; cancelAnimationFrame(loopId); loopId = requestAnimationFrame(frame);
+    last = performance.now(); acc = 0; GOV.skip = 60; GOV.acc = GOV.n = GOV.bad = GOV.good = 0; cancelAnimationFrame(loopId); loopId = requestAnimationFrame(frame);
     return true;
   }
   function stop() { active = false; cancelAnimationFrame(loopId); screen.classList.remove("is-active"); screen.setAttribute("aria-hidden", "true"); setUi(null); phase = "idle"; keys = {}; $("race-finish").classList.remove("is-on"); $("race-pause").classList.remove("is-on"); parts = [];
@@ -679,7 +776,7 @@
     paused = false; $("race-pause").classList.remove("is-on"); setUi(null);
     await window.ScreenTransition.run(async () => {
       $("race-finish").classList.remove("is-on"); $("race-finish").setAttribute("aria-hidden", "true");
-      setupRace(); updateCamera(.016, .016); last = performance.now(); acc = 0;
+      setupRace(); updateCamera(.016, .016); last = performance.now(); acc = 0; GOV.skip = 60; GOV.acc = GOV.n = GOV.bad = GOV.good = 0;
     }, { out: 650, hold: 150, inn: 700 });
   }
   async function exitToMenu() {
@@ -698,5 +795,5 @@
   $("pause-quit").addEventListener("click", () => exitToMenu());
   for (const id of ["fin-again", "fin-continue", "pause-resume", "pause-restart", "pause-quit"]) $(id).addEventListener("pointerenter", () => { const i = uiButtons().indexOf($(id)); if (i >= 0 && i !== uiIndex) { uiIndex = i; refreshUi(); beep("move"); } });
 
-  window.Race = { start, stop, restart, exitToMenu, isActive: () => active, state: () => ({ phase, player, racers, track }), _debug: { get racers() { return racers; }, get cam() { return cam; }, get track() { return track; }, get phase() { return phase; }, get parts() { return parts; }, setPhase(p) { phase = p; } } };
+  window.Race = { start, stop, restart, exitToMenu, isActive: () => active, state: () => ({ phase, player, racers, track }), _debug: { get racers() { return racers; }, get cam() { return cam; }, get track() { return track; }, get phase() { return phase; }, get parts() { return parts; }, get gov() { return GOV; }, govSample, get fxq() { return FXQ; }, get resq() { return RESQ; }, setGov(on, lvl) { GOV.on = !!on; if (lvl != null) { GOV.lvl = lvl; govApply(); } }, setPhase(p) { phase = p; } } };
 })();

@@ -123,6 +123,25 @@ c+=uFlash;
 float f=clamp((vD-uFogR.x)/(uFogR.y-uFogR.x),0.0,1.0)*(1.0-uNoFog);c=mix(c,uFog,f*f*(3.0-2.0*f));
 gl_FragColor=vec4(c,vC.a);}`;
 
+  // Sprites macios (fumaça, poeira, brilhos): 4 vértices por partícula. O disco e a borda suave (alfa de 1 no centro até 0 na borda,
+  // com contorno levemente irregular) são calculados no fragment shader, em vez de montados com ~100 vértices cada na CPU.
+  // Vértice: centro(3) canto(2) raio, giro, semente(3) cor rgba(4) = 12 floats. A cor já vem iluminada.
+  const SPR = 12, QMAX = 8192;
+  const SVS = `attribute vec3 aP;attribute vec2 aK;attribute vec3 aS;attribute vec4 aC;
+uniform mat4 uVP;uniform vec3 uCR;uniform vec3 uCU;varying vec2 vUV;varying vec4 vC;varying vec4 vJ;varying float vD;
+void main(){vec3 w=aP+(uCR*aK.x+uCU*aK.y)*aS.x;gl_Position=uVP*vec4(w,1.0);vD=gl_Position.w;
+float cs=cos(aS.y),sn=sin(aS.y);vUV=vec2(cs*aK.x-sn*aK.y,sn*aK.x+cs*aK.y);vC=aC;
+vJ=vec4(sin(aS.z*17.1),sin(aS.z*31.7+1.3),sin(aS.z*47.3+2.1),sin(aS.z*61.9+.7))*.045;}`;
+  const SFS = `precision mediump float;varying vec2 vUV;varying vec4 vC;varying vec4 vJ;varying float vD;
+uniform vec3 uFog;uniform vec2 uFogR;uniform float uG;
+void main(){float r2=dot(vUV,vUV);if(r2>1.21)discard;float r=sqrt(r2);vec2 d=vUV/max(r,.001);
+float w=mix(clamp(1.0+vJ.x*d.x+vJ.y*d.y+vJ.z*(d.x*d.x-d.y*d.y)+vJ.w*2.0*d.x*d.y,.86,1.1),1.0,uG);float q=r/w;
+float pa=clamp(min(1.0-.4828*q,1.7143*(1.0-q)),0.0,1.0);
+float ga=q<.3?1.0-.4*q:(q<.62?.88-1.4375*(q-.3):max(0.0,.42*(1.0-(q-.62)/.38)));
+float a=vC.a*mix(pa,ga,uG);if(a<.004)discard;
+float f=clamp((vD-uFogR.x)/(uFogR.y-uFogR.x),0.0,1.0);f=f*f*(3.0-2.0*f);
+gl_FragColor=vec4(mix(vC.rgb,uFog,f),a);}`;
+
   // posição da câmera a partir da matriz view-projeção (o olho é o ponto onde x, y e w do clip valem 0)
   function eyeOf(vp) {
     const row = r => [vp[r], vp[4 + r], vp[8 + r], -vp[12 + r]], R = [row(0), row(1), row(3)];
@@ -132,8 +151,9 @@ gl_FragColor=vec4(c,vC.a);}`;
     return [0, 1, 2].map(k => det(A.map((q, i) => q.map((v, j) => (j === k ? b[i] : v)))) / D);
   }
 
-  function create(canvas) {
-    const gl = canvas.getContext("webgl", { antialias: true, alpha: false, powerPreference: "high-performance" });
+  // o.aa === false: sem antialias por hardware (MSAA), mais leve em placas de vídeo fracas
+  function create(canvas, o = {}) {
+    const gl = canvas.getContext("webgl", { antialias: o.aa !== false, alpha: false, powerPreference: "high-performance" });
     if (!gl) return null;
     const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
     const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr);
@@ -142,6 +162,17 @@ gl_FragColor=vec4(c,vC.a);}`;
     const U = {}; for (const n of ["uVP","uM","uSun","uSunC","uSky","uGnd","uFog","uFogR","uTint","uFlash","uNoFog","uEye"]) U[n] = gl.getUniformLocation(pr, n);
     const A = { aP: gl.getAttribLocation(pr, "aP"), aN: gl.getAttribLocation(pr, "aN"), aC: gl.getAttribLocation(pr, "aC"), aE: gl.getAttribLocation(pr, "aE") };
     [A.aP, A.aN, A.aC, A.aE].forEach(a => gl.enableVertexAttribArray(a));
+    // programa dos sprites macios
+    const sp = gl.createProgram(); gl.attachShader(sp, sh(gl.VERTEX_SHADER, SVS)); gl.attachShader(sp, sh(gl.FRAGMENT_SHADER, SFS)); gl.linkProgram(sp);
+    if (!gl.getProgramParameter(sp, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(sp));
+    const SU = {}; for (const n of ["uVP","uCR","uCU","uFog","uFogR","uG"]) SU[n] = gl.getUniformLocation(sp, n);
+    const SA = { aP: gl.getAttribLocation(sp, "aP"), aK: gl.getAttribLocation(sp, "aK"), aS: gl.getAttribLocation(sp, "aS"), aC: gl.getAttribLocation(sp, "aC") };
+    [SA.aP, SA.aK, SA.aS, SA.aC].forEach(a => gl.enableVertexAttribArray(a));
+    const sprBuf = gl.createBuffer(), sprIdx = gl.createBuffer(), idx = new Uint16Array(QMAX * 6);
+    for (let q = 0, v = 0; q < QMAX; q++, v += 4) { idx.set([v, v + 1, v + 2, v, v + 2, v + 3], q * 6); }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sprIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    let curVP = null;
+    gl.useProgram(pr);
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     const I = M.ident();
@@ -151,18 +182,21 @@ gl_FragColor=vec4(c,vC.a);}`;
       gl.vertexAttribPointer(A.aC, 4, gl.FLOAT, false, S, 24); gl.vertexAttribPointer(A.aE, 1, gl.FLOAT, false, S, 40);
     };
     const dyn = gl.createBuffer(); // buffer dinâmico para partículas/sombras
+    // tamanho em pixels CSS guardado: ler clientWidth a cada quadro, logo depois de mexer no HUD, forçaria o navegador a recalcular o layout
+    const box = { w: 0, h: 0 };
+    if (window.ResizeObserver) new ResizeObserver(() => { box.w = canvas.clientWidth; box.h = canvas.clientHeight; }).observe(canvas);
     const r = {
       gl, canvas, M, Builder, hex, shade,
       env: { sun: [.4,.8,.3], sunC: [.8,.7,.6], sky: [.5,.5,.7], gnd: [.3,.25,.4], fog: [.4,.3,.6], fogR: [200, 900] },
       resize(scale = 1) {
-        const w = Math.max(2, Math.floor(canvas.clientWidth * scale)), h = Math.max(2, Math.floor(canvas.clientHeight * scale));
+        const w = Math.max(2, Math.floor((box.w || canvas.clientWidth) * scale)), h = Math.max(2, Math.floor((box.h || canvas.clientHeight) * scale));
         if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
         gl.viewport(0, 0, w, h); return w / h;
       },
       begin(vp) {
         const e = r.env; const eye = eyeOf(vp); const n = Math.hypot(...e.sun); gl.clearColor(...e.fog, 1);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        gl.useProgram(pr); gl.uniformMatrix4fv(U.uVP, false, vp);
+        curVP = vp; gl.useProgram(pr); gl.uniformMatrix4fv(U.uVP, false, vp);
         gl.uniform3f(U.uSun, e.sun[0]/n, e.sun[1]/n, e.sun[2]/n); gl.uniform3fv(U.uSunC, e.sunC); gl.uniform3fv(U.uSky, e.sky);
         gl.uniform3fv(U.uGnd, e.gnd); gl.uniform3fv(U.uFog, e.fog); gl.uniform2fv(U.uFogR, e.fogR);
         gl.uniform3f(U.uTint, 1, 1, 1); gl.uniform1f(U.uFlash, 0); gl.uniform1f(U.uNoFog, 0); gl.uniform3fv(U.uEye, eye);
@@ -193,6 +227,29 @@ gl_FragColor=vec4(c,vC.a);}`;
         if (add) gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.enable(gl.CULL_FACE); gl.depthMask(true); gl.disable(gl.BLEND);
       },
+      // Desenha sprites macios (ver SVS/SFS). floats: SPR floats por vértice, 4 vértices por sprite; n = número de sprites.
+      // o: { R, U } eixos direita/cima da câmera; additive: soma luz; glow: perfil de brilho (anéis) em vez de nuvem.
+      drawSprites(floats, n, o) {
+        if (!n) return;
+        const e = r.env, add = o.additive;
+        gl.useProgram(sp);
+        gl.uniformMatrix4fv(SU.uVP, false, curVP); gl.uniform3fv(SU.uCR, o.R); gl.uniform3fv(SU.uCU, o.U);
+        gl.uniform3fv(SU.uFog, e.fog); gl.uniform2fv(SU.uFogR, e.fogR); gl.uniform1f(SU.uG, o.glow ? 1 : 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, sprBuf); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sprIdx);
+        const S = SPR * 4;
+        gl.vertexAttribPointer(SA.aP, 3, gl.FLOAT, false, S, 0); gl.vertexAttribPointer(SA.aK, 2, gl.FLOAT, false, S, 12);
+        gl.vertexAttribPointer(SA.aS, 3, gl.FLOAT, false, S, 20); gl.vertexAttribPointer(SA.aC, 4, gl.FLOAT, false, S, 32);
+        gl.enable(gl.BLEND); gl.depthMask(false); gl.disable(gl.CULL_FACE);
+        if (add) gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        for (let a = 0; a < n; a += QMAX) {
+          const m = Math.min(QMAX, n - a);
+          gl.bufferData(gl.ARRAY_BUFFER, floats.subarray(a * 4 * SPR, (a + m) * 4 * SPR), gl.STREAM_DRAW);
+          gl.drawElements(gl.TRIANGLES, m * 6, gl.UNSIGNED_SHORT, 0);
+        }
+        if (add) gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.enable(gl.CULL_FACE); gl.depthMask(true); gl.disable(gl.BLEND);
+        gl.useProgram(pr);
+      },
       setTint(t) { gl.uniform3f(U.uTint, t ? t[0] : 1, t ? t[1] : 1, t ? t[2] : 1); },
       clearDepth() { gl.clear(gl.DEPTH_BUFFER_BIT); },
       dispose(mesh) { if (mesh?.buf) gl.deleteBuffer(mesh.buf); }
@@ -200,5 +257,5 @@ gl_FragColor=vec4(c,vC.a);}`;
     return r;
   }
 
-  window.Gfx = { create, M, Builder, hex, shade, STRIDE };
+  window.Gfx = { create, M, Builder, hex, shade, STRIDE, SPR };
 })();
