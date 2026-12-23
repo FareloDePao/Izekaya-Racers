@@ -111,8 +111,8 @@
 
   // ---------- Renderer ----------
   const VS = `attribute vec3 aP;attribute vec3 aN;attribute vec4 aC;attribute float aE;
-uniform mat4 uVP;uniform mat4 uM;varying vec3 vN;varying vec4 vC;varying float vE;varying float vD;varying vec3 vW;
-void main(){vec4 w=uM*vec4(aP,1.0);vW=w.xyz;vN=mat3(uM)*aN;vC=aC;vE=aE;gl_Position=uVP*w;vD=gl_Position.w;}`;
+uniform mat4 uVP;uniform mat4 uM;uniform float uSkyZ;varying vec3 vN;varying vec4 vC;varying float vE;varying float vD;varying vec3 vW;
+void main(){vec4 w=uM*vec4(aP,1.0);vW=w.xyz;vN=mat3(uM)*aN;vC=aC;vE=aE;gl_Position=uVP*w;vD=gl_Position.w;if(uSkyZ>.5)gl_Position.z=gl_Position.w;}`;
   const FS = `precision mediump float;varying vec3 vN;varying vec4 vC;varying float vE;varying float vD;varying vec3 vW;
 uniform vec3 uSun;uniform vec3 uSunC;uniform vec3 uSky;uniform vec3 uGnd;uniform vec3 uFog;uniform vec2 uFogR;uniform vec3 uTint;uniform float uFlash;uniform float uNoFog;uniform vec3 uEye;
 // emissivo > 0: brilho próprio; emissivo < 0: brilho de verniz (reflexo do sol e do céu), usado só pelos carros e personagens
@@ -142,6 +142,53 @@ float a=vC.a*mix(pa,ga,uG);if(a<.004)discard;
 float f=clamp((vD-uFogR.x)/(uFogR.y-uFogR.x),0.0,1.0);f=f*f*(3.0-2.0*f);
 gl_FragColor=vec4(mix(vC.rgb,uFog,f),a);}`;
 
+  // Pós-processamento: a cena é desenhada numa textura e este passe suaviza as bordas serrilhadas (FXAA, algoritmo de T. Lottes
+  // em versão enxuta): acha a borda pelo contraste de luminância, mede até onde ela vai e mistura o pixel com o vizinho certo.
+  // Pixels sem borda saem direto (a maior parte de um cenário chapado), então custa bem menos que MSAA.
+  const PVS = `attribute vec2 aP;void main(){gl_Position=vec4(aP,0.0,1.0);}`;
+  const PFS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D uTex;uniform vec2 uInv;uniform float uSub;
+float lm(vec3 c){return dot(c,vec3(.299,.587,.114));}
+float lt(vec2 p){return lm(texture2D(uTex,p).rgb);}
+void main(){
+vec2 p=gl_FragCoord.xy*uInv;vec3 cM=texture2D(uTex,p).rgb;float lM=lm(cM);
+float lN=lt(p+vec2(0.0,uInv.y)),lS=lt(p-vec2(0.0,uInv.y)),lE=lt(p+vec2(uInv.x,0.0)),lW=lt(p-vec2(uInv.x,0.0));
+float mx=max(lM,max(max(lN,lS),max(lE,lW))),mn=min(lM,min(min(lN,lS),min(lE,lW))),rng=mx-mn;
+if(rng<max(0.0312,mx*0.125)){gl_FragColor=vec4(cM,1.0);return;}
+float lNW=lt(p+vec2(-uInv.x,uInv.y)),lNE=lt(p+uInv),lSW=lt(p-uInv),lSE=lt(p+vec2(uInv.x,-uInv.y));
+float eH=abs(lN+lS-2.0*lM)*2.0+abs(lNE+lSE-2.0*lE)+abs(lNW+lSW-2.0*lW);
+float eV=abs(lE+lW-2.0*lM)*2.0+abs(lNE+lNW-2.0*lN)+abs(lSE+lSW-2.0*lS);
+bool hz=eH>=eV;
+float a=hz?lS:lW,b=hz?lN:lE;
+float gA=a-lM,gB=b-lM;bool toA=abs(gA)>=abs(gB);float grad=max(abs(gA),abs(gB));
+float st=hz?uInv.y:uInv.x;float sg=toA?-st:st;
+float lEdge=0.5*((toA?a:b)+lM);
+vec2 pb=p+(hz?vec2(0.0,sg*0.5):vec2(sg*0.5,0.0));
+vec2 off=hz?vec2(uInv.x,0.0):vec2(0.0,uInv.y);
+float gs=grad*0.25;
+vec2 pn=pb-off,pq=pb+off;
+float eN=lt(pn)-lEdge,eP=lt(pq)-lEdge;
+bool dN=abs(eN)>=gs,dP=abs(eP)>=gs;
+for(int i=0;i<6;i++){
+if(dN&&dP)break;
+float s=i<1?1.5:(i<4?2.0:(i<5?4.0:8.0));
+if(!dN){pn-=off*s;eN=lt(pn)-lEdge;dN=abs(eN)>=gs;}
+if(!dP){pq+=off*s;eP=lt(pq)-lEdge;dP=abs(eP)>=gs;}
+}
+float dsN=hz?p.x-pn.x:p.y-pn.y,dsP=hz?pq.x-p.x:pq.y-p.y;
+bool mNeg=(lM-lEdge)<0.0;bool gN=(eN<0.0)!=mNeg,gP=(eP<0.0)!=mNeg;
+float span=dsN+dsP;bool nearN=dsN<dsP;float dst=min(dsN,dsP);
+float po=(nearN?gN:gP)?(0.5-dst/span):0.0;
+float av=(2.0*(lN+lS+lE+lW)+lNW+lNE+lSW+lSE)/12.0;
+float sc=clamp(abs(av-lM)/rng,0.0,1.0);float sp=(3.0-2.0*sc)*sc*sc;sp=sp*sp*uSub;
+float o=max(po,sp);
+vec2 q=p+(hz?vec2(0.0,o*sg):vec2(o*sg,0.0));
+gl_FragColor=vec4(texture2D(uTex,q).rgb,1.0);}`;
+
   // posição da câmera a partir da matriz view-projeção (o olho é o ponto onde x, y e w do clip valem 0)
   function eyeOf(vp) {
     const row = r => [vp[r], vp[4 + r], vp[8 + r], -vp[12 + r]], R = [row(0), row(1), row(3)];
@@ -159,7 +206,7 @@ gl_FragColor=vec4(mix(vC.rgb,uFog,f),a);}`;
     const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr);
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
     gl.useProgram(pr);
-    const U = {}; for (const n of ["uVP","uM","uSun","uSunC","uSky","uGnd","uFog","uFogR","uTint","uFlash","uNoFog","uEye"]) U[n] = gl.getUniformLocation(pr, n);
+    const U = {}; for (const n of ["uVP","uM","uSun","uSunC","uSky","uSkyZ","uGnd","uFog","uFogR","uTint","uFlash","uNoFog","uEye"]) U[n] = gl.getUniformLocation(pr, n);
     const A = { aP: gl.getAttribLocation(pr, "aP"), aN: gl.getAttribLocation(pr, "aN"), aC: gl.getAttribLocation(pr, "aC"), aE: gl.getAttribLocation(pr, "aE") };
     [A.aP, A.aN, A.aC, A.aE].forEach(a => gl.enableVertexAttribArray(a));
     // programa dos sprites macios
@@ -171,6 +218,32 @@ gl_FragColor=vec4(mix(vC.rgb,uFog,f),a);}`;
     const sprBuf = gl.createBuffer(), sprIdx = gl.createBuffer(), idx = new Uint16Array(QMAX * 6);
     for (let q = 0, v = 0; q < QMAX; q++, v += 4) { idx.set([v, v + 1, v + 2, v, v + 2, v + 3], q * 6); }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sprIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    // programa do pós-processamento (FXAA) e triângulo que cobre a tela
+    const pq = gl.createProgram(); gl.attachShader(pq, sh(gl.VERTEX_SHADER, PVS)); gl.attachShader(pq, sh(gl.FRAGMENT_SHADER, PFS)); gl.linkProgram(pq);
+    if (!gl.getProgramParameter(pq, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pq));
+    const PU = {}; for (const n of ["uTex","uInv","uSub"]) PU[n] = gl.getUniformLocation(pq, n);
+    const PA = gl.getAttribLocation(pq, "aP");
+    const triBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, triBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    // cena em textura (cor RGBA + profundidade/stencil), do mesmo tamanho do canvas
+    const pp = { fbo: null, tex: null, rb: null, w: 0, h: 0, ok: true, active: false };
+    const ppFree = () => { if (pp.fbo) { gl.deleteFramebuffer(pp.fbo); gl.deleteTexture(pp.tex); gl.deleteRenderbuffer(pp.rb); } pp.fbo = pp.tex = pp.rb = null; pp.w = pp.h = 0; };
+    function ppEnsure(w, h) {
+      if (pp.fbo && pp.w === w && pp.h === h) return true;
+      if (!pp.ok) return false;
+      if (!pp.fbo) { pp.fbo = gl.createFramebuffer(); pp.tex = gl.createTexture(); pp.rb = gl.createRenderbuffer(); }
+      gl.bindTexture(gl.TEXTURE_2D, pp.tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, pp.rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_STENCIL, w, h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, pp.fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pp.tex, 0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, pp.rb);
+      const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, null);
+      if (!ok) { pp.ok = false; ppFree(); return false; }
+      pp.w = w; pp.h = h; return true;
+    }
     let curVP = null;
     gl.useProgram(pr);
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
@@ -188,27 +261,38 @@ gl_FragColor=vec4(mix(vC.rgb,uFog,f),a);}`;
     const r = {
       gl, canvas, M, Builder, hex, shade,
       env: { sun: [.4,.8,.3], sunC: [.8,.7,.6], sky: [.5,.5,.7], gnd: [.3,.25,.4], fog: [.4,.3,.6], fogR: [200, 900] },
-      resize(scale = 1) {
-        const w = Math.max(2, Math.floor((box.w || canvas.clientWidth) * scale)), h = Math.max(2, Math.floor((box.h || canvas.clientHeight) * scale));
+      // scale: fração dos pixels CSS da janela; maxPix (opcional): teto de pixels desenhados (telas grandes/4K não pagam por pixels
+      // que o navegador depois esticaria de qualquer jeito). Devolve a proporção da imagem.
+      post: false,
+      resize(scale = 1, maxPix = 0) {
+        let w = Math.max(2, Math.floor((box.w || canvas.clientWidth) * scale)), h = Math.max(2, Math.floor((box.h || canvas.clientHeight) * scale));
+        if (maxPix > 0 && w * h > maxPix) { const k = Math.sqrt(maxPix / (w * h)); w = Math.max(2, Math.floor(w * k)); h = Math.max(2, Math.floor(h * k)); }
         if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+        if (r.post) ppEnsure(w, h);
         gl.viewport(0, 0, w, h); return w / h;
       },
-      begin(vp) {
-        const e = r.env; const eye = eyeOf(vp); const n = Math.hypot(...e.sun); gl.clearColor(...e.fog, 1);
+      begin(vp, eyeIn) {
+        const e = r.env; const eye = eyeIn || eyeOf(vp); const n = Math.hypot(...e.sun); gl.clearColor(...e.fog, 1);
+        pp.active = !!(r.post && pp.ok && pp.fbo && pp.w === canvas.width && pp.h === canvas.height);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, pp.active ? pp.fbo : null);
+        gl.depthMask(true); gl.depthFunc(gl.LESS); gl.enable(gl.DEPTH_TEST);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         curVP = vp; gl.useProgram(pr); gl.uniformMatrix4fv(U.uVP, false, vp);
         gl.uniform3f(U.uSun, e.sun[0]/n, e.sun[1]/n, e.sun[2]/n); gl.uniform3fv(U.uSunC, e.sunC); gl.uniform3fv(U.uSky, e.sky);
         gl.uniform3fv(U.uGnd, e.gnd); gl.uniform3fv(U.uFog, e.fog); gl.uniform2fv(U.uFogR, e.fogR);
-        gl.uniform3f(U.uTint, 1, 1, 1); gl.uniform1f(U.uFlash, 0); gl.uniform1f(U.uNoFog, 0); gl.uniform3fv(U.uEye, eye);
+        gl.uniform3f(U.uTint, 1, 1, 1); gl.uniform1f(U.uFlash, 0); gl.uniform1f(U.uNoFog, 0); gl.uniform1f(U.uSkyZ, 0); gl.uniform3fv(U.uEye, eye);
         gl.disable(gl.BLEND); gl.depthMask(true);
       },
       draw(mesh, m = I, o = {}) {
         if (!mesh || !mesh.count) return;
         bind(mesh.buf); gl.uniformMatrix4fv(U.uM, false, m);
         if (o.tint) gl.uniform3fv(U.uTint, o.tint); if (o.flash) gl.uniform1f(U.uFlash, o.flash); if (o.noFog) gl.uniform1f(U.uNoFog, 1); if (o.noCull) gl.disable(gl.CULL_FACE);
+        // céu: vai para o fundo da profundidade e é desenhado DEPOIS do cenário; o teste de profundidade pula todo pixel que o chão já cobriu
+        if (o.sky) { gl.uniform1f(U.uSkyZ, 1); gl.depthFunc(gl.LEQUAL); gl.depthMask(false); }
         if (mesh.blend) { gl.enable(gl.BLEND); gl.depthMask(false); }   // vidro translúcido
         gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
         if (mesh.blend) { gl.disable(gl.BLEND); gl.depthMask(true); }
+        if (o.sky) { gl.uniform1f(U.uSkyZ, 0); gl.depthFunc(gl.LESS); gl.depthMask(true); }
         if (o.tint) gl.uniform3f(U.uTint, 1, 1, 1); if (o.flash) gl.uniform1f(U.uFlash, 0); if (o.noFog) gl.uniform1f(U.uNoFog, 0); if (o.noCull) gl.enable(gl.CULL_FACE);
       },
       // Desenha vértices montados por frame (partículas, sombras): transparente.
@@ -250,10 +334,33 @@ gl_FragColor=vec4(mix(vC.rgb,uFog,f),a);}`;
         gl.enable(gl.CULL_FACE); gl.depthMask(true); gl.disable(gl.BLEND);
         gl.useProgram(pr);
       },
+      // Fim do quadro: com o pós-processamento ligado, passa a cena pelo FXAA e escreve no canvas.
+      end() {
+        if (!pp.active) return;
+        pp.active = false;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, pp.w, pp.h);
+        gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+        gl.useProgram(pq);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, pp.tex);
+        gl.uniform1i(PU.uTex, 0); gl.uniform2f(PU.uInv, 1 / pp.w, 1 / pp.h); gl.uniform1f(PU.uSub, r.fxaaSub);
+        gl.bindBuffer(gl.ARRAY_BUFFER, triBuf); gl.enableVertexAttribArray(PA); gl.vertexAttribPointer(PA, 2, gl.FLOAT, false, 0, 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
+        gl.useProgram(pr);
+      },
+      fxaaSub: .6,
       setTint(t) { gl.uniform3f(U.uTint, t ? t[0] : 1, t ? t[1] : 1, t ? t[2] : 1); },
       clearDepth() { gl.clear(gl.DEPTH_BUFFER_BIT); },
-      dispose(mesh) { if (mesh?.buf) gl.deleteBuffer(mesh.buf); }
+      dispose(mesh) { if (mesh?.buf) gl.deleteBuffer(mesh.buf); },
+      get ppOk() { return pp.ok; }
     };
+    // nome da placa de vídeo (quando o navegador informa) e se o desenho está sendo feito por software (sem aceleração de hardware)
+    r.info = { renderer: "", software: false };
+    try {
+      const dbg = gl.getExtension("WEBGL_debug_renderer_info"), name = String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER) || "");
+      r.info.renderer = name; r.info.software = /swiftshader|llvmpipe|software|basic render|softpipe|microsoft basic/i.test(name);
+    } catch (_) {}
     return r;
   }
 

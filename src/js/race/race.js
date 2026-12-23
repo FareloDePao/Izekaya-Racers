@@ -239,12 +239,12 @@
   // ---------- desempenho: qualidade automática ----------
   // Se o FPS cair, o jogo reduz sozinho a quantidade de efeitos e depois a resolução da imagem; se sobrar folga, volta aos poucos.
   // Em PCs que seguram 60 FPS o visual fica completo o tempo todo. O nível fica guardado no navegador, então a próxima corrida já começa ajustada.
-  const GOV_LV = [[1, 1], [.8, 1], [.6, .88], [.45, .76], [.35, .66], [.28, .56]];   // [densidade dos efeitos, escala da resolução]
+  const GOV_LV = [[1, 1], [1, .88], [.85, .78], [.7, .7], [.55, .62], [.4, .55]];   // [densidade dos efeitos, escala da resolução]
   const GOV = { on: true, lvl: 0, acc: 0, n: 0, bad: 0, good: 0, skip: 90, upAt: 0, lock: 12000, lastUp: -1e9, fps: 60, show: false, shown: 0 };
   let FXQ = 1, RESQ = 1;
   const govApply = () => { const L = GOV_LV[GOV.lvl]; FXQ = L[0]; RESQ = L[1]; };
-  const govSave = () => { try { localStorage.setItem("izakaya-perf", String(GOV.lvl)); } catch (_) {} };
-  try { const v = parseInt(localStorage.getItem("izakaya-perf") || "0", 10); if (v > 0 && v < GOV_LV.length) GOV.lvl = v; } catch (_) {}
+  const govSave = () => { try { localStorage.setItem("izakaya-perf2", String(GOV.lvl)); } catch (_) {} };
+  try { const v = parseInt(localStorage.getItem("izakaya-perf2") || "0", 10); if (v > 0 && v < GOV_LV.length) GOV.lvl = v; } catch (_) {}
   govApply();
   function govSample(ms, now) {
     const G = GOV; G.fps += (1000 / Math.max(ms, 1) - G.fps) * .1;   // média suave, só para o contador
@@ -267,7 +267,20 @@
   // contador opcional (tecla F3): quadros por segundo e nível da qualidade automática
   let fpsEl = null;
   function fpsToggle() { if (!fpsEl) { fpsEl = document.createElement("div"); fpsEl.className = "fps-meter"; screen.appendChild(fpsEl); } GOV.show = !GOV.show; fpsEl.style.display = GOV.show ? "block" : "none"; GOV.shown = 0; }
-  function fpsUpdate(now) { if (GOV.show && now - GOV.shown > 400) { GOV.shown = now; fpsEl.textContent = `${Math.round(GOV.fps)} FPS · Q${GOV.lvl + 1}/${GOV_LV.length}`; } }
+  function fpsUpdate(now) {
+    if (!GOV.show || now - GOV.shown <= 400) return;
+    GOV.shown = now; const i = gfx && gfx.info;
+    fpsEl.textContent = `${Math.round(GOV.fps)} FPS · Q${GOV.lvl + 1}/${GOV_LV.length} · ${canvas.width}×${canvas.height} · ${gfx && gfx.post && gfx.ppOk ? "FXAA" : "sem AA"}`
+      + (i && i.renderer ? ` · ${i.renderer.replace(/^ANGLE \((.*)\)$/, "$1").replace(/\(0x[0-9a-f]+\)/gi, "").replace(/Direct3D11.*$/, "D3D11").replace(/\s+/g, " ").slice(0, 52)}` : "") + (i && i.software ? " · SEM ACELERAÇÃO DE VÍDEO" : "");
+  }
+  // aviso único se o navegador estiver desenhando por software: nenhum ajuste do jogo compensa isso, a solução é ligar a aceleração de hardware
+  let warned = false;
+  function warnSoftware() {
+    if (warned || !gfx || !gfx.info.software) return; warned = true;
+    const w = document.createElement("div"); w.className = "perf-warn";
+    w.textContent = "O navegador está desenhando sem placa de vídeo. Ative em Configurações → Sistema → “Usar aceleração gráfica quando disponível” e reinicie o navegador.";
+    screen.appendChild(w); setTimeout(() => w.remove(), 12000);
+  }
 
   // ---------- partículas ----------
   const PMAX = 1800;
@@ -423,20 +436,27 @@
 
   // ---------- desenho ----------
   const CAR_TINT = [.88, .87, .92];
+  // Teto de pixels desenhados por qualidade: monitores grandes (1440p, 4K) e telas de alta densidade não pagam por pixels que o navegador
+  // só esticaria; a imagem fica do tamanho de uma tela Full HD e o FXAA cuida das bordas.
+  const PIX_MAX = { baixa: .8e6, media: 1.4e6, alta: 2.3e6 }, byDist = (a, b) => a._d - b._d, vch = [];
   function render() {
-    const M = gfx.M, scale = ({ baixa: .55, media: .78, alta: 1 })[window.GameSettings?.get("quality")] ?? 1;
-    const asp = gfx.resize(Math.min(window.devicePixelRatio || 1, 1.5) * scale * RESQ);
+    const M = gfx.M, quality = window.GameSettings?.get("quality"), scale = ({ baixa: .55, media: .78, alta: 1 })[quality] ?? 1;
+    gfx.post = window.GameSettings?.get("aa") !== "off";
+    const asp = gfx.resize(Math.min(window.devicePixelRatio || 1, 1.5) * scale * RESQ, PIX_MAX[quality] || PIX_MAX.alta);
     const c = cam, sh = shake * .35, ex = c.x + (Math.random() - .5) * sh, ey = c.y + (Math.random() - .5) * sh, ez = c.z + (Math.random() - .5) * sh;
     const view = M.lookAt([ex, ey, ez], [c.lx, c.ly, c.lz]), proj = M.persp(c.fov * Math.PI / 180, asp, .6, 5200), vp = M.mul(proj, view);
     const eyeP = [ex, ey, ez], vis = frustum(view, proj, eyeP);
-    gfx.env = track.env; gfx.begin(vp);
-    const skyM = M.ident(); skyM[12] = ex; skyM[13] = ey - 40; skyM[14] = ez; gfx.draw(track.skyMesh, skyM, { noFog: true, noCull: true });
+    gfx.env = track.env; gfx.begin(vp, eyeP);
     const fxv = c.lx - ex, fzv = c.lz - ez, fl = Math.hypot(fxv, fzv) || 1, hfov = Math.atan(Math.tan(c.fov * Math.PI / 360) * asp), far = track.env.fogR[1] + 140;
+    vch.length = 0;
     for (const ch of track.chunks) {
       const dx = ch.cx - ex, dz = ch.cz - ez, d = Math.hypot(dx, dz); if (d > far + 190) continue;
       if (d > 300) { const cosA = (dx * fxv + dz * fzv) / (d * fl), ang = Math.acos(clamp(cosA, -1, 1)); if (ang > hfov + Math.asin(Math.min(1, 200 / d)) + .1) continue; }
-      gfx.draw(ch);
+      ch._d = d; vch.push(ch);
     }
+    vch.sort(byDist);                                    // de perto para longe: o que está na frente já cobre o que vem atrás (menos pixels pintados à toa)
+    for (const ch of vch) gfx.draw(ch);
+    const skyM = M.ident(); skyM[12] = ex; skyM[13] = ey - 40; skyM[14] = ez; gfx.draw(track.skyMesh, skyM, { noFog: true, noCull: true, sky: true });   // céu por último: só pinta o que o cenário não cobriu
     // carros
     for (const r of racers) {
       if (!r.isPlayer && !vis(r.x, r.y + 1, r.z, 5.5)) continue;   // carro fora do quadro: nem monta a pose nem desenha
@@ -448,6 +468,7 @@
       car.root.update(null); gfx.setTint(CAR_TINT); car.root.render(gfx, r.boost > 0 ? .06 : 0); gfx.setTint(null);
     }
     drawDynamic(view, eyeP, proj, vis);
+    gfx.end();                                           // FXAA: passa a imagem pronta para o canvas
   }
   // sombra macia: três camadas coladas no chão, todas com borda que some aos poucos
   //  1) sombra projetada pelo sol (grande e leve, deslocada para longe do sol)
@@ -746,7 +767,7 @@
   function resume() { paused = false; $("race-pause").classList.remove("is-on"); setUi(null); last = performance.now(); keys = {}; beep("back"); }
 
   // ---------- ciclo de vida ----------
-  function ensureGfx() { if (!gfx) { gfx = window.Gfx.create(canvas, { aa: GOV.lvl < 3 && window.GameSettings?.get("quality") !== "baixa" }); if (!gfx) throw new Error("WebGL indisponível"); } }
+  function ensureGfx() { if (!gfx) { gfx = window.Gfx.create(canvas, { aa: false }); if (!gfx) throw new Error("WebGL indisponível"); } }
   const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
   async function loadTrack(map) {
     const bar = $("race-loading-bar"), pct = v => { bar.style.width = Math.round(v * 100) + "%"; };
@@ -763,7 +784,7 @@
     screen.classList.add("is-active"); screen.setAttribute("aria-hidden", "false"); active = true; paused = false; keys = {}; setUi(null);
     $("race-finish").classList.remove("is-on"); $("race-pause").classList.remove("is-on"); $("race-finish").setAttribute("aria-hidden", "true");
     await loadTrack(cfg.map);
-    setupRace(); updateCamera(.016, .016); render();
+    setupRace(); updateCamera(.016, .016); render(); warnSoftware();
     $("race-loading").classList.remove("is-on");
     last = performance.now(); acc = 0; GOV.skip = 60; GOV.acc = GOV.n = GOV.bad = GOV.good = 0; cancelAnimationFrame(loopId); loopId = requestAnimationFrame(frame);
     return true;
@@ -795,5 +816,5 @@
   $("pause-quit").addEventListener("click", () => exitToMenu());
   for (const id of ["fin-again", "fin-continue", "pause-resume", "pause-restart", "pause-quit"]) $(id).addEventListener("pointerenter", () => { const i = uiButtons().indexOf($(id)); if (i >= 0 && i !== uiIndex) { uiIndex = i; refreshUi(); beep("move"); } });
 
-  window.Race = { start, stop, restart, exitToMenu, isActive: () => active, state: () => ({ phase, player, racers, track }), _debug: { get racers() { return racers; }, get cam() { return cam; }, get track() { return track; }, get phase() { return phase; }, get parts() { return parts; }, get gov() { return GOV; }, govSample, get fxq() { return FXQ; }, get resq() { return RESQ; }, setGov(on, lvl) { GOV.on = !!on; if (lvl != null) { GOV.lvl = lvl; govApply(); } }, setPhase(p) { phase = p; } } };
+  window.Race = { start, stop, restart, exitToMenu, isActive: () => active, state: () => ({ phase, player, racers, track }), _debug: { get racers() { return racers; }, get cam() { return cam; }, get track() { return track; }, get phase() { return phase; }, get parts() { return parts; }, get gov() { return GOV; }, govSample, render: () => render(), get gfx() { return gfx; }, get fxq() { return FXQ; }, get resq() { return RESQ; }, setGov(on, lvl) { GOV.on = !!on; if (lvl != null) { GOV.lvl = lvl; govApply(); } }, setPhase(p) { phase = p; } } };
 })();

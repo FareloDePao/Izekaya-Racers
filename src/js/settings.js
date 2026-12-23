@@ -1,5 +1,5 @@
 (() => {
-  const defaults = { volume: 70, quality: "alta", resolution: "auto" };
+  const defaults = { volume: 70, quality: "alta", resolution: "auto", aa: "on" };
   let values = { ...defaults };
   try {
     const saved = JSON.parse(localStorage.getItem("izakaya-settings") || "{}");

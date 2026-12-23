@@ -118,18 +118,18 @@ Todos os carros e pilotas foram refeitos do zero a partir das imagens de referê
 - **Sombra:** a sombra projetada só é desenhada com densidade de efeitos acima de 50% e as manchas dos pneus acima de 35%.
 - **HUD:** os textos e cores do HUD só são escritos no DOM quando mudam (cache `hc`); tempo e minimapa atualizam a cada 2 quadros. A medida da tela (`resize`) usa um `ResizeObserver`, sem forçar layout todo quadro.
 - **Memória:** `disposeCar()` libera as malhas dos carros da corrida anterior ao montar uma nova (antes ficavam na placa de vídeo a cada "correr de novo").
-- **Qualidade automática** (`GOV_LV` em `race.js`): o jogo mede o tempo dos quadros em janelas de 20. Abaixo de ~25 FPS desce de nível na primeira janela, abaixo de ~43 FPS desce se durar duas janelas. Cada nível reduz a densidade dos efeitos (fumaça, faíscas, chama) e, do Q3 em diante, também a resolução de renderização:
+- **Qualidade automática** (`GOV_LV` em `race.js`): o jogo mede o tempo dos quadros em janelas de 20. Abaixo de ~25 FPS desce de nível na primeira janela, abaixo de ~43 FPS desce se durar duas janelas. A resolução cai primeiro (com o FXAA quase não se nota) e só depois a densidade dos efeitos (fumaça, faíscas, chama):
 
 | Nível | Efeitos | Resolução |
 |---|---|---|
 | Q1 | 100% | 100% |
-| Q2 | 80% | 100% |
-| Q3 | 60% | 88% |
-| Q4 | 45% | 76% |
-| Q5 | 35% | 66% |
-| Q6 | 28% | 56% |
+| Q2 | 100% | 88% |
+| Q3 | 85% | 78% |
+| Q4 | 70% | 70% |
+| Q5 | 55% | 62% |
+| Q6 | 40% | 55% |
 
-  Só sobe de volta depois de segurar ~60 FPS por 8 janelas e passado um tempo de espera (12 s; dobra, até 120 s, se cair logo depois de subir). Engasgos de mais de 250 ms (carregamento, aba em segundo plano) e os primeiros ~90 quadros não contam. O nível fica salvo no navegador (`localStorage`, chave `izakaya-perf`); no próximo carregamento, a partir do Q4 (ou com qualidade "baixa" nas Opções) o antisserrilhado (MSAA) já nasce desligado. **F3** liga/desliga um contador "N FPS · Qx/6" no canto da corrida. Para voltar ao Q1 na mão: apague `izakaya-perf` do armazenamento local do site.
+  Só sobe de volta depois de segurar ~60 FPS por 8 janelas e passado um tempo de espera (12 s; dobra, até 120 s, se cair logo depois de subir). Engasgos de mais de 250 ms (carregamento, aba em segundo plano) e os primeiros ~90 quadros não contam. O nível fica salvo no navegador (`localStorage`, chave `izakaya-perf2`; a versão anterior usava `izakaya-perf` e é ignorada). **F3** liga/desliga um contador no canto da corrida: FPS, nível (Qx/6), tamanho da imagem, FXAA ligado ou não, nome da placa de vídeo e um alerta se o navegador estiver desenhando por software. Para voltar ao Q1 na mão: apague `izakaya-perf2` do armazenamento local do site.
 - Medidas (só Chromium sem placa de vídeo real, então servem de comparação e não de valor absoluto): com a resolução reduzida ao mínimo, onde o gargalo é geometria e processador, 37,6 ms → 21,4 ms por quadro (26,6 → 46,7 FPS, 1,76× mais rápido). Em resolução cheia, a fumaça continua custando por preenchimento de tela (igual na versão antiga); aí quem ajuda são o teto de tamanho, os cortes e a qualidade automática.
 
 **Cores do turbo.** A chama dos escapamentos agora segue o nível do turbo, não é mais sempre amarela. `emitFx` lê `r.boostLv` e mistura suavemente a paleta atual até a do nível novo (`F.pal`). `boostLv` é gravado quando o turbo começa: `endDrift` usa o nível do drift (1 azul, 2 laranja, 3 rosa), e faixas de turbo da pista e largada perfeita usam o nível 0 (dourado, a chama de antes). Paletas em `RaceFX.PALS` (`PAL_LV` indexa por nível; cada uma tem 4 paradas: núcleo claro → cor cheia → cor profunda → borda):
@@ -142,3 +142,13 @@ Todos os carros e pilotas foram refeitos do zero a partir das imagens de referê
 | 3 | drift longo | rosa-claro → magenta → violeta | `#ff4fd8` |
 
 O clarão da ponta, as brasas e o rastro de brilho usam a mesma paleta. O número e a posição dos escapamentos continuam vindo de `car.exhaust`.
+
+## Antisserrilhado FXAA, teto de pixels e ordem de desenho
+**Por que mudou.** O MSAA do navegador (`antialias: true`) multiplica o trabalho de memória e de preenchimento da placa de vídeo, e pesa justamente em placas integradas e telas grandes. Além disso o jogo desligava o MSAA sozinho quando a qualidade automática descia, o que deixava as bordas serrilhadas e a imagem borrada ao mesmo tempo. Agora o contexto WebGL nasce sem MSAA e as bordas são suavizadas por pós-processamento.
+
+- **FXAA** (`gfx.js`, shader `PFS`): a cena é desenhada numa textura (`pp`: cor RGBA + profundidade/stencil, do mesmo tamanho do canvas) e um passe de tela cheia suaviza as bordas por contraste de luminância (algoritmo de Timothy Lottes, versão enxuta: acha a borda, mede até onde ela vai e mistura com o vizinho certo; pixels sem borda saem direto). `gfx.post` liga/desliga (Opções → ANTISSERRILHADO, valor salvo em `GameSettings` como `aa`: `on` ou `off`; troca ao vivo). `gfx.begin(vp, eye)` escolhe o destino e `gfx.end()` faz o passe FXAA; fora da corrida (`tools/model-sheet.html`) o desenho continua direto no canvas. Se a placa não aceitar o framebuffer (`checkFramebufferStatus`), o jogo cai sozinho para o desenho direto.
+- **Teto de pixels** (`PIX_MAX` em `race.js`): a imagem é desenhada com no máximo 2,3 milhões de pixels (alta), 1,4 (média) ou 0,8 (baixa), além da escala por qualidade e do nível automático. Uma janela Full HD (2,07 milhões) fica no tamanho real; 1440p e 4K são desenhados no tamanho de uma tela Full HD e esticados pelo navegador, com as bordas já suavizadas.
+- **Céu por último** (`gfx.draw(..., { sky: true })`): o céu vai para o fundo da profundidade (`z = w` no vertex shader, `depthFunc(LEQUAL)`, sem gravar profundidade) e é desenhado depois do cenário, então a placa descarta todo pixel de céu que o chão já cobriu.
+- **Cenário de perto para longe:** os chunks visíveis são ordenados por distância antes de desenhar, para o que está na frente cobrir o que vem atrás cedo.
+- **Aviso de renderização por software:** `gfx.info` lê o nome da placa (`WEBGL_debug_renderer_info`). Se for SwiftShader, llvmpipe ou equivalente, a corrida mostra por 12 s um aviso para ligar a aceleração de hardware do navegador, porque nenhum ajuste do jogo compensa isso.
+- **Medidas** (Chromium com renderizador por software, 960×540, grade de largada com 4 carros; servem só de comparação): MSAA 4x 106,9 ms por quadro, versão nova com FXAA 54,6 ms, versão nova sem antisserrilhado 37,4 ms. O custo do MSAA é muito maior em software do que numa placa de vídeo real, então o ganho real tende a ser menor.
